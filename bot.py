@@ -77,7 +77,7 @@ async def check_user(client, message):
                 "📝 El admin debe agregarte con:\n"
                 "`/adduser tu_alias`\n\n"
                 "Después escribe /start de nuevo.",
-                parse_mode="Markdown"
+                parse_mode="MarkdownV2"
             )
             return None
     return db_user
@@ -273,6 +273,34 @@ async def callback_handler(client, callback):
         await admin_deleteplan(client, callback)
     elif data == "admin_assignplan":
         await admin_assignplan(client, callback)
+    elif data.startswith("deluser_"):
+        user_id = int(data.replace("deluser_", ""))
+        await handle_delete_user(client, callback, user_id)
+    elif data.startswith("setstorage_"):
+        user_id = int(data.replace("setstorage_", ""))
+        await handle_set_storage(client, callback, user_id)
+    elif data.startswith("userinfo_"):
+        user_id = int(data.replace("userinfo_", ""))
+        await handle_user_info(client, callback, user_id)
+    elif data.startswith("editplan_"):
+        plan_id = int(data.replace("editplan_", ""))
+        await handle_edit_plan(client, callback, plan_id)
+    elif data.startswith("delplan_"):
+        plan_id = int(data.replace("delplan_", ""))
+        await handle_delete_plan(client, callback, plan_id)
+    elif data.startswith("assignplan_user_"):
+        user_id = int(data.replace("assignplan_user_", ""))
+        await handle_assign_plan_show_plans(client, callback, user_id)
+    elif data.startswith("assignplan_"):
+        parts = data.replace("assignplan_", "").split("_")
+        if len(parts) >= 2:
+            user_id = int(parts[0])
+            plan_id = int(parts[1])
+            await handle_assign_plan_confirm(client, callback, user_id, plan_id)
+    elif data == "create_new_user":
+        await handle_create_new_user(client, callback)
+    elif data == "create_new_plan":
+        await handle_create_new_plan(client, callback)
     else:
         await callback.answer("Función en desarrollo", show_alert=True)
 
@@ -570,14 +598,19 @@ async def handle_convert_file(client, callback, db_user, data):
     )
 
 async def admin_adduser(client, callback):
+    users = await db.get_all_users()
+    
+    existing_aliases = [u["alias"] for u in users]
+    
+    keyboard = [
+        [InlineKeyboardButton("➕ Crear Nuevo Usuario", callback_data="create_new_user")],
+        [InlineKeyboardButton("◀️ Volver", callback_data="back_admin")]
+    ]
     await callback.message.edit(
         "➕ Agregar Usuario\n\n"
-        "Escribe el alias del nuevo usuario (sin @):\n\n"
-        "Luego presiona el botón de confirmar.",
-        reply_markup=InlineKeyboardMarkup([
-            [InlineKeyboardButton("✅ Confirmar - Escribe el alias", callback_data="confirm_adduser")],
-            [InlineKeyboardButton("◀️ Volver", callback_data="back_admin")]
-        ])
+        "Para agregar un nuevo usuario, necesito su alias de Telegram.\n\n"
+        "Actualmente tienes " + str(len(users)) + " usuarios registrados.",
+        reply_markup=InlineKeyboardMarkup(keyboard)
     )
 
 async def admin_removeuser(client, callback):
@@ -597,24 +630,36 @@ async def admin_removeuser(client, callback):
     await callback.message.edit(text, reply_markup=InlineKeyboardMarkup(keyboard))
 
 async def admin_setstorage(client, callback):
-    await callback.message.edit(
-        "💾 Ajustar Storage\n\n"
-        "Usa el comando:\n"
-        "`/setstorage alias cantidad_mb`\n\n"
-        "Ejemplo: /setstorage juan 8192",
-        parse_mode="Markdown",
-        reply_markup=get_back_admin_keyboard()
-    )
+    users = await db.get_all_users()
+    
+    if not users:
+        await callback.message.edit("👾 No hay usuarios.", reply_markup=get_back_admin_keyboard())
+        return
+    
+    text = "💾 Selecciona un usuario para ajustar storage:\n\n"
+    keyboard = []
+    for u in users[:10]:
+        storage = u.get("storage_limit_mb", 4096)
+        keyboard.append([InlineKeyboardButton(f"💾 @{u['alias']} ({storage}MB)", callback_data=f"setstorage_{u['id']}")])
+    keyboard.append([InlineKeyboardButton("◀️ Volver", callback_data="back_admin")])
+    
+    await callback.message.edit(text, reply_markup=InlineKeyboardMarkup(keyboard))
 
 async def admin_userinfo(client, callback):
-    await callback.message.edit(
-        "👤 Info Usuario\n\n"
-        "Usa el comando:\n"
-        "`/userinfo alias`\n\n"
-        "Ejemplo: /userinfo juan",
-        parse_mode="Markdown",
-        reply_markup=get_back_admin_keyboard()
-    )
+    users = await db.get_all_users()
+    
+    if not users:
+        await callback.message.edit("👥 No hay usuarios.", reply_markup=get_back_admin_keyboard())
+        return
+    
+    text = "👤 Selecciona un usuario para ver info:\n\n"
+    keyboard = []
+    for u in users[:10]:
+        plan = u.get("plan_name", "Sin plan")
+        keyboard.append([InlineKeyboardButton(f"👤 @{u['alias']} ({plan})", callback_data=f"userinfo_{u['id']}")])
+    keyboard.append([InlineKeyboardButton("◀️ Volver", callback_data="back_admin")])
+    
+    await callback.message.edit(text, reply_markup=InlineKeyboardMarkup(keyboard))
 
 async def admin_viewplans(client, callback):
     plans = await db.get_all_plans()
@@ -631,13 +676,14 @@ async def admin_viewplans(client, callback):
     await callback.message.edit(text, reply_markup=get_back_admin_keyboard())
 
 async def admin_createplan(client, callback):
+    keyboard = [
+        [InlineKeyboardButton("➕ Crear Nuevo Plan", callback_data="create_new_plan")],
+        [InlineKeyboardButton("◀️ Volver", callback_data="back_admin")]
+    ]
     await callback.message.edit(
         "➕ Crear Plan\n\n"
-        "Usa el comando:\n"
-        "`/addplan name comp video`\n\n"
-        "Ejemplo: /addplan Premium 100 50",
-        parse_mode="Markdown",
-        reply_markup=get_back_admin_keyboard()
+        "Crea un nuevo plan con límites de compresión y conversión.",
+        reply_markup=InlineKeyboardMarkup(keyboard)
     )
 
 async def admin_editplan(client, callback):
@@ -663,12 +709,162 @@ async def admin_deleteplan(client, callback):
     await callback.message.edit(text, reply_markup=InlineKeyboardMarkup(keyboard))
 
 async def admin_assignplan(client, callback):
+    users = await db.get_all_users()
+    plans = await db.get_all_plans()
+    
+    if not users:
+        await callback.message.edit("👥 No hay usuarios.", reply_markup=get_back_admin_keyboard())
+        return
+    
+    if not plans:
+        await callback.message.edit("📋 No hay planes.", reply_markup=get_back_admin_keyboard())
+        return
+    
+    text = "🎯 Selecciona un usuario para asignar plan:\n\n"
+    keyboard = []
+    for u in users[:10]:
+        plan = u.get("plan_name", "Sin plan")
+        keyboard.append([InlineKeyboardButton(f"👤 @{u['alias']} ({plan})", callback_data=f"assignplan_user_{u['id']}")])
+    keyboard.append([InlineKeyboardButton("◀️ Volver", callback_data="back_admin")])
+    
+    await callback.message.edit(text, reply_markup=InlineKeyboardMarkup(keyboard))
+
+async def handle_delete_user(client, callback, user_id):
+    user = await db.get_user_by_id(user_id)
+    if not user:
+        await callback.answer("Usuario no encontrado", show_alert=True)
+        return
+    
+    keyboard = [
+        [InlineKeyboardButton(f"✅ Confirmar eliminar @{user['alias']}", callback_data=f"confirm_deluser_{user_id}")],
+        [InlineKeyboardButton("❌ Cancelar", callback_data="admin_users")]
+    ]
     await callback.message.edit(
-        "🎯 Asignar Plan\n\n"
-        "Usa el comando:\n"
-        "`/assignplan alias plan_name`\n\n"
-        "Ejemplo: /assignplan juan Premium",
-        parse_mode="Markdown",
+        f"¿Eliminar usuario @{user['alias']}?",
+        reply_markup=InlineKeyboardMarkup(keyboard)
+    )
+
+async def handle_set_storage(client, callback, user_id):
+    user = await db.get_user_by_id(user_id)
+    if not user:
+        await callback.answer("Usuario no encontrado", show_alert=True)
+        return
+    
+    current = user.get("storage_limit_mb", 4096)
+    keyboard = [
+        [InlineKeyboardButton("2048 MB (2GB)", callback_data=f"storage_{user_id}_2048")],
+        [InlineKeyboardButton("4096 MB (4GB)", callback_data=f"storage_{user_id}_4096")],
+        [InlineKeyboardButton("8192 MB (8GB)", callback_data=f"storage_{user_id}_8192")],
+        [InlineKeyboardButton("16384 MB (16GB)", callback_data=f"storage_{user_id}_16384")],
+        [InlineKeyboardButton("◀️ Volver", callback_data="admin_setstorage")]
+    ]
+    await callback.message.edit(
+        f"💾 Storage actual: {current} MB\n\nSelecciona el nuevo límite:",
+        reply_markup=InlineKeyboardMarkup(keyboard)
+    )
+
+async def handle_user_info(client, callback, user_id):
+    user = await db.get_user_by_id(user_id)
+    if not user:
+        await callback.answer("Usuario no encontrado", show_alert=True)
+        return
+    
+    stats = await db.get_user_stats(user_id)
+    files = await db.get_user_files(user_id)
+    
+    text = (
+        f"👤 Info de @{user['alias']}\n\n"
+        f"📦 Plan: {user.get('plan_name', 'Sin plan')}\n"
+        f"💾 Storage: {user.get('current_storage_mb', 0)} / {user.get('storage_limit_mb', 4096)} MB\n"
+        f"📁 Archivos: {len(files)}\n"
+        f"📊 Este mes:\n"
+        f"   📦 Comp: {stats.get('compressions_count', 0)}\n"
+        f"   🎬 Videos: {stats.get('video_conversions_count', 0)}\n"
+        f"⏰ Estado: {'✅ Activo' if user.get('is_active') else '❌ Inactivo'}"
+    )
+    await callback.message.edit(text, reply_markup=get_back_admin_keyboard())
+
+async def handle_edit_plan(client, callback, plan_id):
+    plan = await db.get_plan_by_id(plan_id)
+    if not plan:
+        await callback.answer("Plan no encontrado", show_alert=True)
+        return
+    
+    keyboard = [
+        [InlineKeyboardButton("10 comp / 5 videos", callback_data=f"editplan_{plan_id}_10_5")],
+        [InlineKeyboardButton("30 comp / 15 videos", callback_data=f"editplan_{plan_id}_30_15")],
+        [InlineKeyboardButton("100 comp / 50 videos", callback_data=f"editplan_{plan_id}_100_50")],
+        [InlineKeyboardButton("∞ Ilimitado", callback_data=f"editplan_{plan_id}_0_0")],
+        [InlineKeyboardButton("◀️ Volver", callback_data="admin_plans")]
+    ]
+    await callback.message.edit(
+        f"✏️ Editar plan: {plan['name']}\n\nSelecciona nuevos límites:",
+        reply_markup=InlineKeyboardMarkup(keyboard)
+    )
+
+async def handle_delete_plan(client, callback, plan_id):
+    plan = await db.get_plan_by_id(plan_id)
+    if not plan:
+        await callback.answer("Plan no encontrado", show_alert=True)
+        return
+    
+    keyboard = [
+        [InlineKeyboardButton(f"✅ Confirmar eliminar {plan['name']}", callback_data=f"confirm_delplan_{plan_id}")],
+        [InlineKeyboardButton("❌ Cancelar", callback_data="admin_plans")]
+    ]
+    await callback.message.edit(
+        f"¿Eliminar plan {plan['name']}?",
+        reply_markup=InlineKeyboardMarkup(keyboard)
+    )
+
+async def handle_assign_plan_show_plans(client, callback, user_id):
+    user = await db.get_user_by_id(user_id)
+    if not user:
+        await callback.answer("Usuario no encontrado", show_alert=True)
+        return
+    
+    plans = await db.get_all_plans()
+    
+    keyboard = []
+    for p in plans:
+        keyboard.append([InlineKeyboardButton(p["name"], callback_data=f"assignplan_{user_id}_{p['id']}")])
+    keyboard.append([InlineKeyboardButton("◀️ Volver", callback_data="admin_assignplan")])
+    
+    await callback.message.edit(
+        f"🎯 Asignar plan a @{user['alias']}\n\nSelecciona un plan:",
+        reply_markup=InlineKeyboardMarkup(keyboard)
+    )
+
+async def handle_assign_plan_confirm(client, callback, user_id, plan_id):
+    user = await db.get_user_by_id(user_id)
+    plan = await db.get_plan_by_id(plan_id)
+    
+    if not user or not plan:
+        await callback.answer("Usuario o plan no encontrado", show_alert=True)
+        return
+    
+    success = await db.assign_plan_by_id(user_id, plan_id)
+    
+    if success:
+        await callback.message.edit(
+            f"✅ Plan '{plan['name']}' asignado a @{user['alias']}",
+            reply_markup=get_back_admin_keyboard()
+        )
+    else:
+        await callback.message.edit("❌ Error al asignar plan", reply_markup=get_back_admin_keyboard())
+
+async def handle_create_new_user(client, callback):
+    await callback.message.edit(
+        "➕ Crear Nuevo Usuario\n\n"
+        "Para crear un nuevo usuario, necesito su ID de Telegram o alias.\n\n"
+        "El usuario debe primero usar /start en el bot para poder ser registrado.",
+        reply_markup=get_back_admin_keyboard()
+    )
+
+async def handle_create_new_plan(client, callback):
+    await callback.message.edit(
+        "➕ Crear Nuevo Plan\n\n"
+        "Próximamente: Creación interactiva de planes.",
         reply_markup=get_back_admin_keyboard()
     )
 
