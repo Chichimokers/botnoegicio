@@ -1,7 +1,7 @@
 """
 Botones inline para menús del bot
 """
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 def get_main_menu_keyboard(is_admin: bool = False) -> InlineKeyboardMarkup:
     keyboard = [

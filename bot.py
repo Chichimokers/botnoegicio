@@ -38,26 +38,7 @@ app = Client(
 )
 
 async def post_start():
-    logger.info("Inicializando base de datos...")
-    await db.connect()
-    await db.init_db()
-    
-    if ADMIN_ID:
-        await db.add_admin(ADMIN_ID, "admin")
-        existing = await db.get_user_by_telegram_id(ADMIN_ID)
-        if not existing:
-            await db.add_user(ADMIN_ID, "admin", "admin")
-        logger.info(f"Admin configurado: {ADMIN_ID}")
-    
-    logger.info("Iniciando workers de cola...")
-    await queue_manager.start()
-    
-    logger.info("Iniciando scheduler...")
-    start_scheduler()
-    
-    cleanup_on_startup()
-    
-    logger.info("Bot iniciado correctamente!")
+    pass  # Ya no necesario, se ejecuta en main()
 
 def get_user_text(db_user: dict, stats: dict, files: list) -> str:
     storage_bar = calculate_storage_bar(db_user["current_storage_mb"], db_user["storage_limit_mb"])
@@ -408,6 +389,32 @@ def main():
     
     logger.info("Iniciando bot con Pyrogram...")
     ensure_directories()
+    
+    import asyncio
+    
+    async def init_bot():
+        logger.info("Inicializando base de datos...")
+        await db.connect()
+        await db.init_db()
+        
+        if ADMIN_ID:
+            await db.add_admin(ADMIN_ID, "admin")
+            existing = await db.get_user_by_telegram_id(ADMIN_ID)
+            if not existing:
+                await db.add_user(ADMIN_ID, "admin", "admin")
+            logger.info(f"Admin configurado: {ADMIN_ID}")
+        
+        logger.info("Iniciando workers de cola...")
+        await queue_manager.start()
+        
+        logger.info("Iniciando scheduler...")
+        start_scheduler()
+        
+        cleanup_on_startup()
+        
+        logger.info("Bot iniciado correctamente!")
+    
+    asyncio.run(init_bot())
     app.run()
 
 if __name__ == "__main__":
