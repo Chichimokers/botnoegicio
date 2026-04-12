@@ -23,7 +23,9 @@ class FileService:
             temp_dir = Path(tempfile.gettempdir())
             temp_path = temp_dir / filename
             
-            await file.download_to_destination(temp_path)
+            file_id = file.file_id
+            tg_file = await self.bot.get_file(file_id)
+            await tg_file.download_to_destination(temp_path)
             
             if temp_path.exists():
                 file_size = temp_path.stat().st_size

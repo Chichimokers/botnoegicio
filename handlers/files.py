@@ -14,7 +14,7 @@ logger = logging.getLogger(__name__)
 
 async def handle_document(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.effective_user
-    db_user = await db.get_user_by_telegram_id(user.id)
+    db_user = await db.get_user_by_telegram_id_or_username(user.id, user.username or "")
     
     if not db_user:
         await update.message.reply_text("⛔ No tienes acceso a este bot.")
@@ -25,7 +25,7 @@ async def handle_document(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not document:
         return
     
-    db_user = await db.get_user_by_telegram_id(user.id)
+    db_user = await db.get_user_by_telegram_id_or_username(user.id, user.username or "")
     available_mb = db_user["storage_limit_mb"] - db_user["current_storage_mb"]
     
     if document.file_size > available_mb * 1024 * 1024:
@@ -58,7 +58,7 @@ async def handle_document(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def handle_video(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.effective_user
-    db_user = await db.get_user_by_telegram_id(user.id)
+    db_user = await db.get_user_by_telegram_id_or_username(user.id, user.username or "")
     
     if not db_user:
         await update.message.reply_text("⛔ No tienes acceso a este bot.")
@@ -69,7 +69,7 @@ async def handle_video(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not video:
         return
     
-    db_user = await db.get_user_by_telegram_id(user.id)
+    db_user = await db.get_user_by_telegram_id_or_username(user.id, user.username or "")
     available_mb = db_user["storage_limit_mb"] - db_user["current_storage_mb"]
     
     if video.file_size > available_mb * 1024 * 1024:
@@ -100,7 +100,7 @@ async def handle_video(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.effective_user
-    db_user = await db.get_user_by_telegram_id(user.id)
+    db_user = await db.get_user_by_telegram_id_or_username(user.id, user.username or "")
     
     if not db_user:
         await update.message.reply_text("⛔ No tienes acceso a este bot.")
@@ -111,7 +111,7 @@ async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not photo:
         return
     
-    db_user = await db.get_user_by_telegram_id(user.id)
+    db_user = await db.get_user_by_telegram_id_or_username(user.id, user.username or "")
     available_mb = db_user["storage_limit_mb"] - db_user["current_storage_mb"]
     
     if photo.file_size > available_mb * 1024 * 1024:

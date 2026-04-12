@@ -42,15 +42,15 @@ def get_user_text(db_user: dict, stats: dict, files: list) -> str:
 
 async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.effective_user
-    db_user = await db.get_user_by_telegram_id(user.id)
+    db_user = await db.get_user_by_telegram_id_or_username(user.id, user.username or "")
     
     if not db_user:
         is_admin = user.id == ADMIN_ID
         
         if is_admin:
             await db.add_admin(user.id, user.username or "admin")
-            await db.add_user(user.id, user.username or "admin", "admin")
-            db_user = await db.get_user_by_telegram_id(user.id)
+            await db.add_user(user.id, user.username or "admin", user.username or "admin")
+            db_user = await db.get_user_by_telegram_id_or_username(user.id, user.username or "")
         else:
             from keyboards.inline import get_cancel_keyboard
             await update.message.reply_text(
@@ -74,7 +74,7 @@ async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await query.answer()
     
     user = query.from_user
-    db_user = await db.get_user_by_telegram_id(user.id)
+    db_user = await db.get_user_by_telegram_id_or_username(user.id, user.username or "")
     
     if not db_user:
         await query.edit_message_text("⛔ No tienes acceso.")
@@ -327,7 +327,7 @@ async def handle_video_quality(query, db_user, data):
 
 async def handle_document(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.effective_user
-    db_user = await db.get_user_by_telegram_id(user.id)
+    db_user = await db.get_user_by_telegram_id_or_username(user.id, user.username or "")
     
     if not db_user:
         await update.message.reply_text("⛔ No tienes acceso.")
@@ -360,7 +360,7 @@ async def handle_document(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def handle_video(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.effective_user
-    db_user = await db.get_user_by_telegram_id(user.id)
+    db_user = await db.get_user_by_telegram_id_or_username(user.id, user.username or "")
     
     if not db_user:
         await update.message.reply_text("⛔ No tienes acceso.")
@@ -401,7 +401,7 @@ async def handle_video(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.effective_user
-    db_user = await db.get_user_by_telegram_id(user.id)
+    db_user = await db.get_user_by_telegram_id_or_username(user.id, user.username or "")
     
     if not db_user:
         await update.message.reply_text("⛔ No tienes acceso.")
@@ -446,7 +446,7 @@ async def registrar_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     
     alias = context.args[0].lower()
     
-    db_user = await db.get_user_by_telegram_id(user.id)
+    db_user = await db.get_user_by_telegram_id_or_username(user.id, user.username or "")
     if db_user:
         await update.message.reply_text("❌ Ya estás registrado.")
         return
