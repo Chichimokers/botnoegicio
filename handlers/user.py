@@ -34,11 +34,24 @@ async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     db_user = await db.get_user_by_telegram_id(user.id)
     
     if not db_user:
-        await update.message.reply_text(
-            "⛔ No tienes acceso a este bot.\n\n"
-            "Contacta con el administrador (@iamcracks) para registrarte."
-        )
-        return
+        is_admin = user.id == ADMIN_ID
+        
+        if is_admin:
+            await db.add_admin(user.id, user.username or "admin")
+            success = await db.add_user(user.id, user.username or "admin", "admin")
+            
+            if success:
+                db_user = await db.get_user_by_telegram_id(user.id)
+            else:
+                db_user = await db.get_user_by_telegram_id(user.id)
+        else:
+            await update.message.reply_text(
+                "⛔ No tienes acceso a este bot.\n\n"
+                "Contacta con el administrador para registrarte."
+            )
+            return
+    
+    is_admin = user.id == ADMIN_ID
     
     welcome_text = (
         f"👋 ¡Hola {db_user['alias']}!\n\n"
@@ -49,7 +62,7 @@ async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     
     await update.message.reply_text(
         welcome_text,
-        reply_markup=get_main_menu_keyboard(is_admin=False)
+        reply_markup=get_main_menu_keyboard(is_admin=is_admin)
     )
 
 async def menu_files(update: Update, context: ContextTypes.DEFAULT_TYPE):
