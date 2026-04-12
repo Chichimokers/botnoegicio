@@ -39,7 +39,9 @@ def sanitize_filename(filename: str) -> str:
     filename = re.sub(r'[<>:"/\\|?*]', '', filename)
     return filename[:200]
 
-def get_days_until_expiry(created_at: datetime) -> int:
+def get_days_until_expiry(created_at) -> int:
+    if isinstance(created_at, str):
+        created_at = datetime.fromisoformat(created_at.replace("Z", "+00:00"))
     expiry = created_at + timedelta(days=3)
     remaining = expiry - datetime.now()
     return max(0, remaining.days)
