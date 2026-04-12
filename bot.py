@@ -445,20 +445,20 @@ async def handle_file_action(client, callback, db_user, data):
 
 async def handle_video_quality(client, callback, db_user, data):
     parts = data.split("_", 2)
-    if len(parts) >= 4:
+    if len(parts) >= 3:
         quality = parts[1]
         file_id = int(parts[2])
-        filename = parts[3]
-        
-        await callback.message.edit(f"⏳ Convirtiendo {filename} a {quality}...")
-        
-        from services.file_service import FileService
-        file_service = FileService(client)
         
         file_info = await db.get_file_by_id(file_id)
         if not file_info:
             await callback.message.edit("❌ Archivo no encontrado")
             return
+        
+        filename = file_info["filename"]
+        await callback.message.edit(f"⏳ Convirtiendo {filename} a {quality}...")
+        
+        from services.file_service import FileService
+        file_service = FileService(client)
         
         success, new_filepath, new_size = await file_service.convert_video(
             file_info["filepath"], quality, db_user["id"]
@@ -587,8 +587,8 @@ async def handle_convert_file(client, callback, db_user, data):
         return
     
     keyboard = [
-        [InlineKeyboardButton("📺 480p", callback_data=f"vid_480p_{file_info['id']}_{file_info['filename']}")],
-        [InlineKeyboardButton("📺 720p", callback_data=f"vid_720p_{file_info['id']}_{file_info['filename']}")],
+        [InlineKeyboardButton("📺 480p", callback_data=f"vid_480p_{file_info['id']}")],
+        [InlineKeyboardButton("📺 720p", callback_data=f"vid_720p_{file_info['id']}")],
         [InlineKeyboardButton("◀️ Volver", callback_data="action_convert")]
     ]
     await callback.message.edit(
