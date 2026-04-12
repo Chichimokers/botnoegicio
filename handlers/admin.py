@@ -21,7 +21,7 @@ logger = logging.getLogger(__name__)
 
 (WAITING_ALIAS, WAITING_PLAN, WAITING_USER, WAITING_STORAGE, WAITING_COMPRESSIONS, WAITING_VIDEOS) = range(6)
 
-async def show_admin_menu(query):
+async def show_admin_menu(query, admin_id: int = None):
     text = "⚙️ Panel de Administración\n\nSelecciona una opción:"
     await query.edit_message_text(text, reply_markup=get_admin_menu_keyboard())
 

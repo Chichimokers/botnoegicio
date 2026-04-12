@@ -153,7 +153,7 @@ class Database:
             SELECT u.*, p.name as plan_name, p.max_compressions_monthly, p.max_video_conversions_monthly
             FROM users u
             LEFT JOIN plans p ON u.plan_id = p.id
-            WHERE u.telegram_id = ?
+            WHERE u.telegram_id = ? AND u.is_active = 1
         """, (telegram_id,)) as cursor:
             row = await cursor.fetchone()
             return dict(row) if row else None
@@ -164,7 +164,7 @@ class Database:
             SELECT u.*, p.name as plan_name, p.max_compressions_monthly, p.max_video_conversions_monthly
             FROM users u
             LEFT JOIN plans p ON u.plan_id = p.id
-            WHERE u.telegram_id = ? OR LOWER(u.alias) = LOWER(?)
+            WHERE (u.telegram_id = ? OR LOWER(u.alias) = LOWER(?)) AND u.is_active = 1
         """, (telegram_id, clean_username)) as cursor:
             row = await cursor.fetchone()
             return dict(row) if row else None
