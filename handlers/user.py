@@ -4,7 +4,7 @@ Handlers para comandos de usuario
 import logging
 from pathlib import Path
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
-from telegram.ext import ContextTypes, MessageHandler, Filter
+from telegram.ext import ContextTypes
 
 from config import ADMIN_ID
 from database import db
