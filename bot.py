@@ -391,7 +391,6 @@ def main():
     ensure_directories()
     
     import asyncio
-    from functools import partial
     
     async def init_and_run():
         logger.info("Inicializando base de datos...")
@@ -416,9 +415,13 @@ def main():
         logger.info("Bot iniciado correctamente!")
         
         await app.start()
+        print("Bot running... Press Ctrl+C to stop")
         await asyncio.Event().wait()
     
-    asyncio.run(init_and_run())
+    try:
+        asyncio.run(init_and_run())
+    except KeyboardInterrupt:
+        logger.info("Bot detenido")
 
 if __name__ == "__main__":
     main()
