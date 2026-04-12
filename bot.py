@@ -68,6 +68,11 @@ async def post_init(application: Application):
     
     if ADMIN_ID:
         await db.add_admin(ADMIN_ID, "admin")
+        
+        existing_user = await db.get_user_by_telegram_id(ADMIN_ID)
+        if not existing_user:
+            await db.add_user(ADMIN_ID, "admin", "admin")
+            logger.info(f"Admin agregado a users: {ADMIN_ID}")
         logger.info(f"Admin configurado: {ADMIN_ID}")
     
     logger.info("Iniciando workers de cola...")
