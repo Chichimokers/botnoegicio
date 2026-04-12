@@ -514,6 +514,7 @@ async def run_conversion_background(client, callback, file_id, original_path, qu
             new_filename = Path(new_filepath).name
             keyboard = [
                 [InlineKeyboardButton("📤 Subir al chat", callback_data=f"upload_{file_id}")],
+                [InlineKeyboardButton("📤 Subir y eliminar original", callback_data=f"upload_{file_id}_del")],
                 [InlineKeyboardButton("◀️ Volver", callback_data="back_main")]
             ]
             await callback.message.edit(
@@ -557,7 +558,10 @@ async def show_files_for_convert(client, callback, db_user):
         keyboard = []
         for f in files[:10]:
             icon = "🎬" if f["is_video"] else "📄"
-            keyboard.append([InlineKeyboardButton(f"{icon} {f['filename']}", callback_data=f"convert_{f['id']}")])
+            keyboard.append([
+                InlineKeyboardButton(f"{icon} {f['filename']}", callback_data=f"convert_{f['id']}"),
+                InlineKeyboardButton("📤", callback_data=f"upload_{f['id']}")
+            ])
         keyboard.append([InlineKeyboardButton("◀️ Volver", callback_data="back_main")])
         
         await callback.message.edit(text, reply_markup=InlineKeyboardMarkup(keyboard))
@@ -598,7 +602,8 @@ async def handle_compress_file(client, callback, db_user, data):
         await callback.message.edit(f"❌ Error: {new_filepath}")
 
 async def handle_upload_to_chat(client, callback, db_user, data):
-    file_id = int(data.replace("upload_", ""))
+    delete_after = "_del" in data
+    file_id = int(data.replace("upload_", "").replace("_del", ""))
     
     file_info = await db.get_file_by_id(file_id)
     if not file_info:
@@ -625,7 +630,13 @@ async def handle_upload_to_chat(client, callback, db_user, data):
     )
     
     if success:
-        await callback.message.edit(f"✅ Archivo enviado!\n📁 {file_info['filename']}")
+        if delete_after:
+            filepath_to_delete = file_info["filepath"]
+            await file_service.delete_file(filepath_to_delete)
+            await db.delete_file(file_id)
+            await callback.message.edit(f"✅ Archivo enviado y eliminado!\n📁 {file_info['filename']}")
+        else:
+            await callback.message.edit(f"✅ Archivo enviado!\n📁 {file_info['filename']}")
         await callback.answer("📤 Archivo enviado al chat", show_alert=True)
     else:
         await callback.message.edit(f"❌ Error al enviar: {msg}")
