@@ -26,13 +26,15 @@ function obtenerMensajeRespuesta() {
 }
 
 function contieneKeyword(texto) {
-    const textoLower = texto.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const textoLower = texto.toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '');
     return KEYWORDS.some(keyword => textoLower.includes(keyword));
 }
 
 function esMensajeParaMi(msg) {
-    const miId = client.info?.wid?._serialized;
-    if (!miId) return false;
+    if (!client.info?.wid?._serialized) return false;
+    const miId = client.info.wid._serialized;
     const menciones = msg.mentionedIds || [];
     return menciones.includes(miId);
 }
@@ -52,7 +54,6 @@ client.on('message', async (msg) => {
         if (esMiMensaje) return;
         
         const esMiContacto = contact.isMyContact;
-        
         let debeResponder = false;
         let razon = '';
         
@@ -65,37 +66,36 @@ client.on('message', async (msg) => {
             const quotedMsg = await msg.getQuotedMessage();
             if (quotedMsg.fromMe && contieneKeyword(msg.body)) {
                 debeResponder = true;
-                razon = 'Responde a mensaje tuyo con keyword';
+                razon = 'Responde a tu mensaje con keyword';
             }
         }
         
         else if (esGrupo && esMensajeParaMi(msg)) {
             if (contieneKeyword(msg.body)) {
                 debeResponder = true;
-                razon = 'Te tagearon en grupo con keyword';
+                razon = 'Te tagearon en grupo';
             }
         }
         
         if (debeResponder) {
             const respuesta = obtenerMensajeRespuesta();
             await msg.reply(respuesta);
-            console.log(`📩 Respuesta enviada a ${contact.number || contact.name} (${razon})`);
+            console.log(`📩 Enviado a ${contact.number || contact.name} (${razon})`);
         }
         
     } catch (err) {
-        console.error('Error procesando mensaje:', err.message);
+        console.error('Error:', err.message);
     }
 });
 
 client.on('qr', (qr) => {
-    console.log('\n📱 Escanea el codigo QR con tu WhatsApp:\n');
+    console.log('\n📱 Escanea el QR con tu WhatsApp:\n');
     qrcode.generate(qr, { small: true });
 });
 
 client.on('disconnected', (reason) => {
-    console.log('❌ Conexion perdida. Motivo:', reason);
-    console.log('🔄 Reiniciando en 5 segundos...');
-    setTimeout(() => client.initialize(), 5000);
+    console.log('❌ Conexion perdida:', reason);
+    console.log('🔄 Ejecuta "npm start" para reiniciar');
 });
 
 client.on('auth_failure', (msg) => {
