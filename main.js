@@ -10,6 +10,8 @@ const KEYWORDS = [
     'hola', 'buenas', 'saludos', 'test', 'help', 'ayuda'
 ];
 
+let myId = null;
+
 const client = new Client({
     authStrategy: new LocalAuth(),
     puppeteer: {
@@ -26,80 +28,161 @@ function obtenerMensajeRespuesta() {
 }
 
 function contieneKeyword(texto) {
+    if (!texto) return false;
     const textoLower = texto.toLowerCase()
         .normalize('NFD')
         .replace(/[\u0300-\u036f]/g, '');
-    return KEYWORDS.some(keyword => textoLower.includes(keyword));
-}
-
-function esMensajeParaMi(msg) {
-    if (!client.info?.wid?._serialized) return false;
-    const miId = client.info.wid._serialized;
-    const menciones = msg.mentionedIds || [];
-    return menciones.includes(miId);
+    
+    const encontradas = KEYWORDS.filter(k => textoLower.includes(k));
+    if (encontradas.length > 0) {
+        console.log(`   🔍 Keywords encontradas: [${encontradas.join(', ')}]`);
+    }
+    return encontradas.length > 0;
 }
 
 client.on('ready', () => {
-    console.log('✅ Bot conectado y listo!');
-    console.log('📱 Esperando mensajes...');
+    myId = client.info.wid._serialized;
+    console.log('\n========================================');
+    console.log('✅ BOT CONECTADO Y LISTO!');
+    console.log(`📱 Tu ID: ${myId}`);
+    console.log('========================================\n');
+    console.log('🔔 Esperando mensajes...\n');
 });
 
 client.on('message', async (msg) => {
+    console.log('\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+    console.log('📩 NUEVO MENSAJE RECIBIDO');
+    console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+    
     try {
         const chat = await msg.getChat();
         const contact = await msg.getContact();
         const esGrupo = chat.isGroup;
         const esMiMensaje = msg.fromMe;
         
-        if (esMiMensaje) return;
+        console.log(`\n📋 INFO BASICA:`);
+        console.log(`   - Tipo: ${esGrupo ? '👥 GRUPO' : '💬 DM'}`);
+        console.log(`   - Mensaje mio: ${esMiMensaje ? '✅ SI' : '❌ NO'}`);
+        console.log(`   - De: ${contact.number || 'desconocido'}`);
+        console.log(`   - Nombre: ${contact.name || contact.pushname || 'sin nombre'}`);
+        console.log(`   - Mi contacto: ${contact.isMyContact ? '✅ SI' : '❌ NO'}`);
+        console.log(`   - Chat ID: ${chat.id?._serialized || 'N/A'}`);
+        
+        if (esMiMensaje) {
+            console.log(`\n⏭️ IGNORADO: Es un mensaje propio`);
+            return;
+        }
         
         const esMiContacto = contact.isMyContact;
+        
+        console.log(`\n🔎 ANALISIS DEL MENSAJE:`);
+        console.log(`   - Body: "${msg.body || '(vacío)'}"`);
+        console.log(`   - mentionedIds: [${(msg.mentionedIds || []).join(', ')}]`);
+        console.log(`   - hasQuotedMsg: ${msg.hasQuotedMsg ? '✅ SI' : '❌ NO'}`);
+        
+        if (msg.mentionedIds && msg.mentionedIds.length > 0) {
+            console.log(`   - Menciones: ${msg.mentionedIds.join(', ')}`);
+        }
+        
         let debeResponder = false;
         let razon = '';
+        
+        console.log(`\n🔄 EVALUANDO CONDICIONES:\n`);
         
         if (!esGrupo && !esMiContacto) {
             debeResponder = true;
             razon = 'DM de no-contacto';
+            console.log(`   [1] ✅ DM de NO-CONTACTO → SI`);
+        } else {
+            console.log(`   [1] ❌ DM de no-contacto → NO (es contacto o es grupo)`);
         }
         
-        else if (msg.hasQuotedMsg) {
+        if (!debeResponder && msg.hasQuotedMsg) {
             const quotedMsg = await msg.getQuotedMessage();
+            console.log(`   [2] Mensaje citado: "${quotedMsg.body || '(vacío)'}"`);
+            console.log(`   [2] Mensaje citado es mio: ${quotedMsg.fromMe ? '✅ SI' : '❌ NO'}`);
+            
             if (quotedMsg.fromMe && contieneKeyword(msg.body)) {
                 debeResponder = true;
                 razon = 'Responde a tu mensaje con keyword';
+                console.log(`   [2] ✅ Responde a tu mensaje con keyword → SI`);
+            } else if (quotedMsg.fromMe) {
+                console.log(`   [2] ❌ Responde a tu mensaje pero SIN keyword`);
+            } else {
+                console.log(`   [2] ❌ El mensaje citado NO es tuyo`);
             }
+        } else if (!debeResponder) {
+            console.log(`   [2] ❌ No hay mensaje citado`);
         }
         
-        else if (esGrupo && esMensajeParaMi(msg)) {
-            if (contieneKeyword(msg.body)) {
+        if (!debeResponder && esGrupo && myId) {
+            const meTagearon = (msg.mentionedIds || []).includes(myId);
+            console.log(`   [3] Te tagearon: ${meTagearon ? '✅ SI' : '❌ NO'}`);
+            
+            if (meTagearon && contieneKeyword(msg.body)) {
                 debeResponder = true;
                 razon = 'Te tagearon en grupo';
+                console.log(`   [3] ✅ Te tagearon en grupo con keyword → SI`);
+            } else if (meTagearon) {
+                console.log(`   [3] ❌ Te tagearon pero SIN keyword`);
+            } else {
+                console.log(`   [3] ❌ No te tagearon`);
             }
+        } else if (!debeResponder && esGrupo) {
+            console.log(`   [3] ❌ No se puede verificar (myId no disponible)`);
         }
+        
+        console.log(`\n📊 RESULTADO FINAL:`);
+        console.log(`   Debe responder: ${debeResponder ? '✅ SI' : '❌ NO'}`);
+        if (razon) console.log(`   Razon: ${razon}`);
         
         if (debeResponder) {
             const respuesta = obtenerMensajeRespuesta();
+            console.log(`\n📤 ENVIANDO RESPUESTA...`);
             await msg.reply(respuesta);
-            console.log(`📩 Enviado a ${contact.number || contact.name} (${razon})`);
+            console.log(`✅ RESPUESTA ENVIADA EXITOSAMENTE!`);
+            console.log(`   Enviado a: ${contact.number || contact.name}`);
         }
         
     } catch (err) {
-        console.error('Error:', err.message);
+        console.error(`\n❌ ERROR: ${err.message}`);
+        console.error(err.stack);
     }
+    
+    console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n');
 });
 
 client.on('qr', (qr) => {
-    console.log('\n📱 Escanea el QR con tu WhatsApp:\n');
+    console.log('\n========================================');
+    console.log('📱 ESCANEA EL CODIGO QR CON TU WHATSAPP');
+    console.log('========================================\n');
     qrcode.generate(qr, { small: true });
+    console.log('\n(Espera a que escanees el QR...)\n');
 });
 
 client.on('disconnected', (reason) => {
-    console.log('❌ Conexion perdida:', reason);
-    console.log('🔄 Ejecuta "npm start" para reiniciar');
+    console.log('\n========================================');
+    console.log('❌ CONEXION PERDIDA');
+    console.log('========================================');
+    console.log(`Motivo: ${reason}`);
+    console.log('\nPara reiniciar, ejecuta: npm start');
+    console.log('========================================\n');
 });
 
 client.on('auth_failure', (msg) => {
-    console.error('❌ Error de autenticacion:', msg);
+    console.error('\n========================================');
+    console.error('❌ ERROR DE AUTENTICACION');
+    console.error('========================================');
+    console.error(msg);
+    console.error('========================================\n');
 });
+
+client.on('authenticated', () => {
+    console.log('\n✅ Autenticado exitosamente!');
+});
+
+console.log('\n========================================');
+console.log('🚀 INICIANDO BOT...');
+console.log('========================================\n');
 
 client.initialize();
