@@ -120,36 +120,30 @@ class FileService:
             
             progress_queue = asyncio.Queue()
             
-            async def run_ffmpeg_nonblocking():
-                def ffmpeg_worker():
-                    proc = subprocess.Popen(
-                        cmd,
-                        stdout=subprocess.PIPE,
-                        stderr=subprocess.PIPE,
-                        text=True,
-                        bufsize=1
-                    )
-                    last_pct = 0
-                    while True:
-                        line = proc.stdout.readline()
-                        if not line and proc.poll() is not None:
+            def ffmpeg_worker():
+                DEVNULL = subprocess.DEVNULL
+                proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=DEVNULL)
+                last_pct = 0
+                while True:
+                    line = proc.stdout.readline()
+                    if not line:
+                        if proc.poll() is not None:
                             break
-                        if line.startswith("out_time_ms="):
-                            try:
-                                ms = int(line.split("=")[1].strip())
+                    else:
+                        try:
+                            line_decoded = line.decode('utf-8', errors='ignore').strip()
+                            if line_decoded.startswith("out_time_ms="):
+                                ms = int(line_decoded.split("=")[1].strip())
                                 secs = ms // 1000000
                                 pct = int((secs / duration) * 100) if duration > 0 else 0
                                 if pct > last_pct and pct % 5 == 0:
                                     progress_queue.put_nowait(pct)
                                     last_pct = pct
-                            except:
-                                pass
-                    proc.wait()
-                    progress_queue.put_nowait(-1)
-                    return proc.returncode
-                
-                loop = asyncio.get_event_loop()
-                return await loop.run_in_executor(None, ffmpeg_worker)
+                        except:
+                            pass
+                proc.wait()
+                progress_queue.put_nowait(-1)
+                return proc.returncode
             
             async def monitor_progress():
                 while True:
@@ -162,10 +156,15 @@ class FileService:
                         except:
                             pass
             
+            loop = asyncio.get_event_loop()
             monitor_task = asyncio.create_task(monitor_progress())
-            returncode = await run_ffmpeg_nonblocking()
-            await progress_queue.join()
+            returncode = await loop.run_in_executor(None, ffmpeg_worker)
+            await asyncio.sleep(0.5)
             monitor_task.cancel()
+            try:
+                await monitor_task
+            except:
+                pass
             
             if returncode != 0:
                 return False, f"Error en conversión", 0
