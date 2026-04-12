@@ -17,35 +17,51 @@ _cleanup_thread_started = False
 def _run_cleanup_sync():
     """Ejecuta cleanup en un hilo separado con su propio event loop"""
     def _cleanup():
-        from database import db
+        import aiosqlite
+        from config import DB_PATH as db_path
+        
         loop = asyncio.new_event_loop()
         asyncio.set_event_loop(loop)
         
         async def _do_cleanup():
             try:
-                await db.connect()
-                await db.init_db()
+                db = await aiosqlite.connect(db_path)
+                db.row_factory = aiosqlite.Row
                 
-                old_files = await db.get_old_files(FILE_RETENTION_DAYS)
+                old_files = []
+                async with db.execute("""
+                    SELECT f.*, u.telegram_id FROM files f
+                    JOIN users u ON f.user_id = u.id
+                    WHERE f.created_at < datetime('now', '-' || ? || ' days')
+                """, (FILE_RETENTION_DAYS,)) as cursor:
+                    async for row in cursor:
+                        old_files.append(dict(row))
+                
                 deleted_count = 0
-                
                 for file in old_files:
                     try:
                         filepath = Path(file["filepath"])
                         if filepath.exists():
                             filepath.unlink()
                         
-                        await db.delete_file(file["id"])
-                        await db.update_user_storage(file["user_id"], -file["size_bytes"])
+                        await db.execute("DELETE FROM files WHERE id = ?", (file["id"],))
+                        await db.execute("""
+                            UPDATE users SET current_storage_mb = current_storage_mb - ?
+                            WHERE id = ?
+                        """, (file["size_bytes"] // (1024 * 1024), file["user_id"]))
                         deleted_count += 1
                         logger.info(f"Archivo eliminado: {file['filename']}")
                     except Exception as e:
                         logger.error(f"Error eliminando {file['filename']}: {e}")
                 
+                await db.commit()
                 logger.info(f"Cleanup completado: {deleted_count} archivos eliminados")
                 
+            except Exception as e:
+                logger.error(f"Error en cleanup: {e}")
             finally:
-                await db.close()
+                if 'db' in locals():
+                    await db.close()
         
         try:
             loop.run_until_complete(_do_cleanup())
@@ -59,18 +75,22 @@ def _run_cleanup_sync():
 def _run_reset_sync():
     """Ejecuta reset mensual en un hilo separado"""
     def _reset():
-        from database import db
+        import aiosqlite
+        from config import DB_PATH as db_path
+        
         loop = asyncio.new_event_loop()
         asyncio.set_event_loop(loop)
         
         async def _do_reset():
             try:
-                await db.connect()
-                await db.init_db()
-                await db.reset_monthly_stats()
-                logger.info("Estadísticas mensuales reseteadas")
-            finally:
+                db = await aiosqlite.connect(db_path)
+                month_year = datetime.now().strftime("%Y-%m")
+                await db.execute("DELETE FROM user_stats WHERE month_year != ?", (month_year,))
+                await db.commit()
                 await db.close()
+                logger.info("Estadísticas mensuales reseteadas")
+            except Exception as e:
+                logger.error(f"Error en reset: {e}")
         
         try:
             loop.run_until_complete(_do_reset())
