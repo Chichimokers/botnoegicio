@@ -1,45 +1,45 @@
 """
-Servicio de gestión de archivos
+Servicio de gestión de archivos con Pyrogram
 """
 import os
 import shutil
 import tempfile
 from pathlib import Path
 from typing import Optional, Tuple
-from telegram import Bot
 from config import get_user_data_dir, MAX_FILE_SIZE_MB, MAX_VIDEO_SIZE_MB
 from utils.helpers import format_bytes, is_video_file, sanitize_filename
 
 class FileService:
-    def __init__(self, bot: Bot):
-        self.bot = bot
+    def __init__(self, client):
+        self.client = client
     
     async def save_file(self, file, telegram_id: int) -> Tuple[bool, str, int]:
         user_dir = get_user_data_dir(telegram_id)
-        filename = sanitize_filename(file.file_name or "file")
+        filename = sanitize_filename(file.file_name or f"file_{file.file_id}")
         filepath = user_dir / filename
         
         try:
             temp_dir = Path(tempfile.gettempdir())
             temp_path = temp_dir / filename
             
-            file_id = file.file_id
-            tg_file = await self.bot.get_file(file_id)
-            await tg_file.download_to_destination(temp_path)
+            downloaded_path = await self.client.download_media(
+                file,
+                file_name=str(temp_path)
+            )
             
-            if temp_path.exists():
-                file_size = temp_path.stat().st_size
+            if downloaded_path and Path(downloaded_path).exists():
+                file_size = Path(downloaded_path).stat().st_size
                 size_mb = file_size / (1024 * 1024)
                 
                 if is_video_file(filename) and size_mb > MAX_VIDEO_SIZE_MB:
-                    temp_path.unlink()
+                    Path(downloaded_path).unlink()
                     return False, f"El video es muy grande. Máximo: {MAX_VIDEO_SIZE_MB}MB", 0
                 
                 if size_mb > MAX_FILE_SIZE_MB:
-                    temp_path.unlink()
+                    Path(downloaded_path).unlink()
                     return False, f"El archivo es muy grande. Máximo: {MAX_FILE_SIZE_MB}MB", 0
                 
-                shutil.move(str(temp_path), str(filepath))
+                shutil.move(str(downloaded_path), str(filepath))
                 return True, str(filepath), file_size
             else:
                 return False, "Error al descargar el archivo", 0
@@ -74,13 +74,11 @@ class FileService:
             if not path.exists():
                 return False, "Archivo no encontrado"
             
-            with open(path, "rb") as f:
-                await self.bot.send_document(
-                    chat_id=chat_id,
-                    document=f,
-                    filename=path.name,
-                    caption=caption
-                )
+            await self.client.send_document(
+                chat_id=chat_id,
+                document=str(path),
+                caption=caption
+            )
             return True, "Enviado"
         except Exception as e:
             return False, str(e)
@@ -91,13 +89,11 @@ class FileService:
             if not path.exists():
                 return False, "Video no encontrado"
             
-            with open(path, "rb") as f:
-                await self.bot.send_video(
-                    chat_id=chat_id,
-                    video=f,
-                    filename=path.name,
-                    caption=caption
-                )
+            await self.client.send_video(
+                chat_id=chat_id,
+                video=str(path),
+                caption=caption
+            )
             return True, "Enviado"
         except Exception as e:
             return False, str(e)
