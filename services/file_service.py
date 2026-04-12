@@ -72,7 +72,7 @@ class FileService:
         except Exception as e:
             return False, f"Error al comprimir: {str(e)}", 0
     
-    async def convert_video(self, filepath: str, quality: str, user_id: int) -> Tuple[bool, str, int]:
+    async def convert_video(self, filepath: str, quality: str, user_id: int, progress_callback=None) -> Tuple[bool, str, int]:
         try:
             path = Path(filepath)
             if not path.exists():
@@ -92,6 +92,8 @@ class FileService:
             crf = quality_settings["crf"]
             audio_bitrate = quality_settings["audio_bitrate"]
             
+            duration = self._get_duration(str(path))
+            
             cmd = [
                 "ffmpeg", "-y",
                 "-i", str(path),
@@ -101,33 +103,54 @@ class FileService:
                 "-c:a", "aac",
                 "-b:a", audio_bitrate,
                 "-preset", "fast",
+                "-progress", "pipe:1",
                 str(new_filepath)
             ]
             
-            result = subprocess.run(
-                cmd,
-                capture_output=True,
-                text=True,
-                timeout=600
-            )
+            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
             
-            if result.returncode != 0:
-                return False, f"Error en conversión: {result.stderr[:200]}", 0
+            last_pct = 0
+            while True:
+                line = proc.stdout.readline()
+                if not line and proc.poll() is not None:
+                    break
+                if line.startswith("out_time_ms="):
+                    try:
+                        ms = int(line.split("=")[1].strip())
+                        secs = ms // 1000000
+                        pct = int((secs / duration) * 100) if duration > 0 else 0
+                        if progress_callback and pct > last_pct and pct % 5 == 0:
+                            progress_callback(pct)
+                            last_pct = pct
+                    except:
+                        pass
+            
+            proc.wait()
+            
+            if proc.returncode != 0:
+                err = proc.stderr.read() if proc.stderr else ""
+                return False, f"Error: {err[:200]}", 0
             
             if new_filepath.exists():
-                original_size = path.stat().st_size
                 new_size = new_filepath.stat().st_size
-                
                 path.unlink()
-                
                 return True, str(new_filepath), new_size
-            else:
-                return False, "El archivo convertido no se creó", 0
-                
+            return False, "No se creó", 0
+            
         except subprocess.TimeoutExpired:
-            return False, "Tiempo de conversión excedido", 0
+            return False, "Tiempo excedido", 0
         except Exception as e:
-            return False, f"Error al convertir: {str(e)}", 0
+            return False, f"Error: {str(e)}", 0
+    
+    def _get_duration(self, filepath: str) -> float:
+        try:
+            res = subprocess.run(
+                ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", filepath],
+                capture_output=True, text=True, timeout=30
+            )
+            return float(res.stdout.strip()) if res.stdout.strip() else 60
+        except:
+            return 60
     
     async def replace_file(self, original_path: str, new_path: str) -> bool:
         try:

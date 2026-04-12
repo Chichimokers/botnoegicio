@@ -455,13 +455,37 @@ async def handle_video_quality(client, callback, db_user, data):
             return
         
         filename = file_info["filename"]
-        await callback.message.edit(f"⏳ Convirtiendo {filename} a {quality}...")
+        original_path = file_info["filepath"]
+        user_id = db_user["id"]
+        
+        await callback.message.edit(f"⏳ Convirtiendo {filename} a {quality}...\n\nPuedes seguir usando el bot mientras tanto.")
+        
+        asyncio.create_task(run_conversion_background(client, callback, file_id, original_path, quality, user_id))
+    else:
+        await callback.answer("Datos inválidos", show_alert=True)
+
+async def run_conversion_background(client, callback, file_id, original_path, quality, user_id):
+    import asyncio
+    await asyncio.sleep(1)
+    try:
+        file_info = await db.get_file_by_id(file_id)
+        if not file_info:
+            await callback.message.edit("❌ Archivo no encontrado")
+            return
+        
+        filename = file_info["filename"]
         
         from services.file_service import FileService
         file_service = FileService(client)
         
+        async def progress(percent):
+            try:
+                await callback.message.edit(f"⏳ Convirtiendo {filename} a {quality}...\n📊 Progreso: {percent}%")
+            except:
+                pass
+        
         success, new_filepath, new_size = await file_service.convert_video(
-            file_info["filepath"], quality, db_user["id"]
+            original_path, quality, user_id, progress
         )
         
         if success:
@@ -478,8 +502,8 @@ async def handle_video_quality(client, callback, db_user, data):
             )
         else:
             await callback.message.edit(f"❌ Error: {new_filepath}")
-    else:
-        await callback.answer("Datos inválidos", show_alert=True)
+    except Exception as e:
+        await callback.message.edit(f"❌ Error: {str(e)}")
 
 async def show_files_for_compress(client, callback, db_user):
     files = await db.get_user_files(db_user["id"])
