@@ -205,7 +205,8 @@ async def adduser_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text(
             "➕ Agregar Usuario\n\n"
             "Uso: /adduser alias\n\n"
-            "Ejemplo: /adduser juan"
+            "Ejemplo: /adduser juan\n\n"
+            "El usuario luego escribe /start para registrarse."
         )
         return
     
@@ -214,13 +215,14 @@ async def adduser_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("❌ Alias inválido. Solo letras, números y _ (2-30 chars)")
         return
     
-    success = await db.add_user(user.id, user.username, alias)
+    success = await db.add_user(0, None, alias)
     
     if success:
         await update.message.reply_text(
             f"✅ Usuario '{alias}' agregado!\n"
             f"Plan: Free\n"
-            f"Storage: 4GB",
+            f"Storage: 4GB\n\n"
+            f"El usuario debe escribir /start para registrarse.",
             reply_markup=get_back_main_keyboard()
         )
     else:

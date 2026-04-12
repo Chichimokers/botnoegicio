@@ -36,7 +36,8 @@ from handlers.user import (
     callback_handler,
     handle_document,
     handle_video,
-    handle_photo
+    handle_photo,
+    registrar_command
 )
 
 logging.basicConfig(
@@ -91,6 +92,7 @@ def main():
     )
     
     application.add_handler(CommandHandler("start", start_command))
+    application.add_handler(CommandHandler("registrar", registrar_command))
     application.add_handler(CommandHandler("admin", admin_command))
     
     application.add_handler(CommandHandler("adduser", adduser_command))

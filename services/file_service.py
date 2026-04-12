@@ -3,6 +3,7 @@ Servicio de gestión de archivos
 """
 import os
 import shutil
+import tempfile
 from pathlib import Path
 from typing import Optional, Tuple
 from telegram import Bot
@@ -18,10 +19,11 @@ class FileService:
         filename = sanitize_filename(file.file_name or "file")
         filepath = user_dir / filename
         
-        file_size = 0
         try:
-            downloaded = await file.download_to_drive()
-            temp_path = Path(downloaded)
+            temp_dir = Path(tempfile.gettempdir())
+            temp_path = temp_dir / filename
+            
+            await file.download_to_destination(temp_path)
             
             if temp_path.exists():
                 file_size = temp_path.stat().st_size
