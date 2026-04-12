@@ -1,14 +1,11 @@
 """
 Bot de Telegram - Gestión de Archivos con Pyrogram
 Entry point principal del bot
+Basado en documentación oficial de Pyrogram
 """
 import logging
 import asyncio
 from pyrogram import Client, filters
-
-# Filtros personalizados para comandos
-def command_filter(commands):
-    return filters.text & filters.command(commands)
 
 from config import BOT_TOKEN, ADMIN_ID, ensure_directories, API_ID, API_HASH
 from database import db
@@ -38,29 +35,8 @@ app = Client(
     bot_token=BOT_TOKEN,
     api_id=API_ID,
     api_hash=API_HASH,
-    in_memory=True,
-    workdir="."
+    in_memory=False
 )
-
-# Handler de debug para TODOS los mensajes
-@app.on_message()
-async def debug_all_messages(client, message):
-    print(f"📥 MENSAJE: from={message.from_user.id} @{message.from_user.username} text={message.text}")
-    
-    if message.text and message.text.startswith("/"):
-        if message.text == "/start":
-            await start_command(client, message)
-        elif message.text == "/admin":
-            await admin_command(client, message)
-        elif message.text == "/registrar":
-            await registrar_command(client, message)
-        else:
-            print(f"⚠️ Comando desconocido: {message.text}")
-    elif message.text:
-        await message.reply("🤖 Bot operativo. Usa /start para comenzar.")
-
-async def post_start():
-    pass  # Ya no necesario, se ejecuta en main()
 
 def get_user_text(db_user: dict, stats: dict, files: list) -> str:
     storage_bar = calculate_storage_bar(db_user["current_storage_mb"], db_user["storage_limit_mb"])
@@ -106,42 +82,31 @@ async def check_user(client, message):
 
 @app.on_message(filters.command("start"))
 async def start_command(client, message):
-    try:
-        print(f"📩 Comando /start de: {message.from_user.id} (@{message.from_user.username})")
-        db_user = await check_user(client, message)
-        if not db_user:
-            return
-        
-        stats = await db.get_user_stats(db_user["id"])
-        files = await db.get_user_files(db_user["id"])
-        
-        text = get_user_text(db_user, stats, files)
-        is_admin = db_user.get("telegram_id") == ADMIN_ID or db_user.get("alias", "").lower() == "admin"
-        
-        await message.reply(text, reply_markup=get_main_menu_keyboard(is_admin))
-        print(f"✅ Respuesta enviada a @{message.from_user.username}")
-    except Exception as e:
-        print(f"❌ Error en start_command: {e}")
-        import traceback
-        traceback.print_exc()
+    print(f"📩 /start de: {message.from_user.id} (@{message.from_user.username})")
+    
+    db_user = await check_user(client, message)
+    if not db_user:
+        return
+    
+    stats = await db.get_user_stats(db_user["id"])
+    files = await db.get_user_files(db_user["id"])
+    
+    text = get_user_text(db_user, stats, files)
+    is_admin = db_user.get("telegram_id") == ADMIN_ID or db_user.get("alias", "").lower() == "admin"
+    
+    await message.reply(text, reply_markup=get_main_menu_keyboard(is_admin))
+    print(f"✅ /start procesado")
 
 @app.on_message(filters.command("admin"))
 async def admin_command(client, message):
-    try:
-        if message.from_user.id != ADMIN_ID:
-            await message.reply("⛔ Solo el administrador.")
-            return
-        
-        text = "⚙️ Panel de Administración\n\nSelecciona una opción:"
-        await message.reply(text, reply_markup=get_admin_menu_keyboard())
-    except Exception as e:
-        print(f"❌ Error en admin_command: {e}")
-        import traceback
-        traceback.print_exc()
-
-@app.on_message()
-async def any_message(client, message):
-    print(f"📨 Mensaje recibido: {message.text or message.media or message.from_user.id}")
+    print(f"📩 /admin de: {message.from_user.id}")
+    
+    if message.from_user.id != ADMIN_ID:
+        await message.reply("⛔ Solo el administrador.")
+        return
+    
+    text = "⚙️ Panel de Administración\n\nSelecciona una opción:"
+    await message.reply(text, reply_markup=get_admin_menu_keyboard())
 
 @app.on_message(filters.command("registrar"))
 async def registrar_command(client, message):
@@ -150,22 +115,10 @@ async def registrar_command(client, message):
         return
     await message.reply("✅ Ya estás registrado!")
 
-# Handlers de medios - solo para when message has specific types
-@app.on_message(filters.document | filters.video | filters.photo)
-async def handle_media(client, message):
-    try:
-        if message.document:
-            await handle_document(client, message)
-        elif message.video:
-            await handle_video(client, message)
-        elif message.photo:
-            await handle_photo(client, message)
-    except Exception as e:
-        print(f"❌ Error en handle_media: {e}")
-        import traceback
-        traceback.print_exc()
-
+@app.on_message(filters.document)
 async def handle_document(client, message):
+    print(f"📄 Documento de: {message.from_user.id}")
+    
     db_user = await check_user(client, message)
     if not db_user:
         return
@@ -184,7 +137,10 @@ async def handle_document(client, message):
     else:
         await message.reply(f"❌ Error: {filepath}")
 
+@app.on_message(filters.video)
 async def handle_video(client, message):
+    print(f"🎬 Video de: {message.from_user.id}")
+    
     db_user = await check_user(client, message)
     if not db_user:
         return
@@ -209,7 +165,10 @@ async def handle_video(client, message):
     else:
         await message.reply(f"❌ Error: {filepath}")
 
+@app.on_message(filters.photo)
 async def handle_photo(client, message):
+    print(f"📷 Foto de: {message.from_user.id}")
+    
     db_user = await check_user(client, message)
     if not db_user:
         return
@@ -233,6 +192,7 @@ async def handle_photo(client, message):
 
 @app.on_callback_query()
 async def callback_handler(client, callback):
+    print(f"🔘 Callback: {callback.data} de {callback.from_user.id}")
     await callback.answer()
     
     user = callback.from_user
@@ -432,53 +392,49 @@ async def handle_video_quality(client, callback, db_user, data):
     else:
         await callback.answer("Datos inválidos", show_alert=True)
 
+async def init_services():
+    """Inicializa servicios antes de iniciar el bot"""
+    logger.info("Inicializando base de datos...")
+    await db.connect()
+    await db.init_db()
+    
+    if ADMIN_ID:
+        await db.add_admin(ADMIN_ID, "admin")
+        existing = await db.get_user_by_telegram_id(ADMIN_ID)
+        if not existing:
+            await db.add_user(ADMIN_ID, "admin", "admin")
+        logger.info(f"Admin configurado: {ADMIN_ID}")
+    
+    logger.info("Iniciando workers de cola...")
+    await queue_manager.start()
+    
+    logger.info("Iniciando scheduler...")
+    start_scheduler()
+    
+    cleanup_on_startup()
+    
+    logger.info("Servicios inicializados!")
+
 def main():
     if not BOT_TOKEN:
         logger.error("BOT_TOKEN no está configurado en .env")
+        print("Error: BOT_TOKEN no está configurado en .env")
         return
     
     logger.info("Iniciando bot con Pyrogram...")
     ensure_directories()
     
-    import asyncio
+    async def run_bot():
+        async with app:
+            await init_services()
+            
+            me = await app.get_me()
+            print(f"✅ Bot iniciado: @{me.username} (ID: {me.id})")
+            print("📡 Esperando mensajes...")
+            
+            await asyncio.Event().wait()
     
-    async def init_and_run():
-        logger.info("Inicializando base de datos...")
-        await db.connect()
-        await db.init_db()
-        
-        if ADMIN_ID:
-            await db.add_admin(ADMIN_ID, "admin")
-            existing = await db.get_user_by_telegram_id(ADMIN_ID)
-            if not existing:
-                await db.add_user(ADMIN_ID, "admin", "admin")
-            logger.info(f"Admin configurado: {ADMIN_ID}")
-        
-        logger.info("Iniciando workers de cola...")
-        await queue_manager.start()
-        
-        logger.info("Iniciando scheduler...")
-        start_scheduler()
-        
-        cleanup_on_startup()
-        
-        print("✅ Bot iniciado correctamente!")
-        print("📡 Esperando mensajes...")
-        
-        await app.start()
-        
-        me = await app.get_me()
-        print(f"🤖 Bot conectado: @{me.username}")
-        
-        await asyncio.Event().wait()
-    
-    try:
-        asyncio.run(init_and_run())
-    except KeyboardInterrupt:
-        print("Bot detenido por usuario")
-    except Exception as e:
-        logger.error(f"Error fatal: {e}")
-        print(f"Error fatal: {e}")
+    app.run(run_bot())
 
 if __name__ == "__main__":
     main()
