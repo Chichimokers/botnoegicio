@@ -201,14 +201,19 @@ async def callback_handler(client, callback):
     data = callback.data
     
     db_user = await db.get_user_by_telegram_id_or_username(user.id, user.username or "")
+    print(f"DEBUG: db_user = {db_user}")
     
     if not db_user:
         await callback.message.edit("⛔ No tienes acceso.")
         return
     
+    print(f"DEBUG: checking data='{data}', ADMIN_ID={ADMIN_ID}, user.id={user.id}")
+    
     if user.id != ADMIN_ID and (data.startswith("admin_") or data == "action_admin"):
         await callback.message.edit("⛔ Solo el administrador.")
         return
+    
+    print(f"DEBUG: passing to handlers, data starts with: {data[:20]}...")
     
     if data == "back_main":
         await show_main_menu(client, callback, db_user)
@@ -217,8 +222,10 @@ async def callback_handler(client, callback):
     elif data == "action_usage":
         await show_usage(client, callback, db_user)
     elif data == "action_compress":
+        print(f"DEBUG: action_compress called")
         await show_files_for_compress(client, callback, db_user)
     elif data == "action_convert":
+        print(f"DEBUG: action_convert called")
         await show_files_for_convert(client, callback, db_user)
     elif data == "action_jobs":
         await show_jobs(client, callback, db_user)
@@ -464,21 +471,31 @@ async def show_files_for_compress(client, callback, db_user):
     await callback.message.edit(text, reply_markup=InlineKeyboardMarkup(keyboard))
 
 async def show_files_for_convert(client, callback, db_user):
-    files = await db.get_user_files(db_user["id"])
-    videos = [f for f in files if f["is_video"]]
-    
-    if not videos:
-        text = "🎬 No hay videos para convertir.\n\nSube un video primero."
-        await callback.message.edit(text, reply_markup=get_back_main_keyboard())
-        return
-    
-    text = "🎬 Selecciona un video para convertir:\n\n"
-    keyboard = []
-    for v in videos[:10]:
-        keyboard.append([InlineKeyboardButton(f"🎬 {v['filename']}", callback_data=f"convert_{v['id']}")])
-    keyboard.append([InlineKeyboardButton("◀️ Volver", callback_data="back_main")])
-    
-    await callback.message.edit(text, reply_markup=InlineKeyboardMarkup(keyboard))
+    print(f"DEBUG: show_files_for_convert called for user_id={db_user['id']}")
+    try:
+        files = await db.get_user_files(db_user["id"])
+        print(f"DEBUG: Total files: {len(files)}")
+        videos = [f for f in files if f["is_video"]]
+        print(f"DEBUG: Total videos: {len(videos)}")
+        
+        if not videos:
+            text = "🎬 No hay videos para convertir.\n\nSube un video primero."
+            await callback.message.edit(text, reply_markup=get_back_main_keyboard())
+            return
+        
+        text = "🎬 Selecciona un video para convertir:\n\n"
+        keyboard = []
+        for v in videos[:10]:
+            keyboard.append([InlineKeyboardButton(f"🎬 {v['filename']}", callback_data=f"convert_{v['id']}")])
+        keyboard.append([InlineKeyboardButton("◀️ Volver", callback_data="back_main")])
+        
+        await callback.message.edit(text, reply_markup=InlineKeyboardMarkup(keyboard))
+        print(f"DEBUG: Sent video list with {len(keyboard)-1} videos")
+    except Exception as e:
+        print(f"ERROR in show_files_for_convert: {e}")
+        import traceback
+        traceback.print_exc()
+        await callback.message.edit(f"❌ Error: {str(e)}")
 
 async def handle_compress_file(client, callback, db_user, data):
     file_id = data.replace("compress_", "")
