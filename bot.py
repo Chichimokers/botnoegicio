@@ -503,18 +503,17 @@ async def show_files_for_convert(client, callback, db_user):
     try:
         files = await db.get_user_files(db_user["id"])
         print(f"DEBUG: Total files: {len(files)}")
-        videos = [f for f in files if f["is_video"]]
-        print(f"DEBUG: Total videos: {len(videos)}")
         
-        if not videos:
-            text = "🎬 No hay videos para convertir.\n\nSube un video primero."
+        if not files:
+            text = "📁 No hay archivos.\n\nSube uno primero."
             await callback.message.edit(text, reply_markup=get_back_main_keyboard())
             return
         
-        text = "🎬 Selecciona un video para convertir:\n\n"
+        text = "📁 Selecciona un archivo para convertir:\n\n"
         keyboard = []
-        for v in videos[:10]:
-            keyboard.append([InlineKeyboardButton(f"🎬 {v['filename']}", callback_data=f"convert_{v['id']}")])
+        for f in files[:10]:
+            icon = "🎬" if f["is_video"] else "📄"
+            keyboard.append([InlineKeyboardButton(f"{icon} {f['filename']}", callback_data=f"convert_{f['id']}")])
         keyboard.append([InlineKeyboardButton("◀️ Volver", callback_data="back_main")])
         
         await callback.message.edit(text, reply_markup=InlineKeyboardMarkup(keyboard))
