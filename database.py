@@ -158,6 +158,17 @@ class Database:
             row = await cursor.fetchone()
             return dict(row) if row else None
     
+    async def get_user_by_telegram_id_or_username(self, telegram_id: int, username: str) -> Optional[Dict[str, Any]]:
+        clean_username = username.lstrip("@")
+        async with self.db.execute("""
+            SELECT u.*, p.name as plan_name, p.max_compressions_monthly, p.max_video_conversions_monthly
+            FROM users u
+            LEFT JOIN plans p ON u.plan_id = p.id
+            WHERE u.telegram_id = ? OR LOWER(u.alias) = LOWER(?)
+        """, (telegram_id, clean_username)) as cursor:
+            row = await cursor.fetchone()
+            return dict(row) if row else None
+    
     async def get_all_users(self) -> List[Dict[str, Any]]:
         users = []
         async with self.db.execute("""
