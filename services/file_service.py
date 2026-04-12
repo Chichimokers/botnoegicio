@@ -6,6 +6,7 @@ import shutil
 import tempfile
 import subprocess
 import zipfile
+import asyncio
 from pathlib import Path
 from typing import Optional, Tuple
 from config import get_user_data_dir, MAX_FILE_SIZE_MB, MAX_VIDEO_SIZE_MB, VIDEO_QUALITIES
@@ -102,7 +103,7 @@ class FileService:
             crf = quality_settings["crf"]
             audio_bitrate = quality_settings["audio_bitrate"]
             
-            duration = self._get_duration(str(path))
+            duration = await self._get_duration_async(str(path))
             
             cmd = [
                 "ffmpeg", "-y",
@@ -117,30 +118,57 @@ class FileService:
                 str(new_filepath)
             ]
             
-            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            progress_queue = asyncio.Queue()
             
-            import asyncio
-            last_pct = 0
-            while True:
-                line = proc.stdout.readline()
-                if not line and proc.poll() is not None:
-                    break
-                if line.startswith("out_time_ms="):
-                    try:
-                        ms = int(line.split("=")[1].strip())
-                        secs = ms // 1000000
-                        pct = int((secs / duration) * 100) if duration > 0 else 0
-                        if progress_callback and pct > last_pct and pct % 5 == 0:
-                            asyncio.create_task(progress_callback(pct))
-                            last_pct = pct
-                    except:
-                        pass
+            async def run_ffmpeg_nonblocking():
+                def ffmpeg_worker():
+                    proc = subprocess.Popen(
+                        cmd,
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE,
+                        text=True,
+                        bufsize=1
+                    )
+                    last_pct = 0
+                    while True:
+                        line = proc.stdout.readline()
+                        if not line and proc.poll() is not None:
+                            break
+                        if line.startswith("out_time_ms="):
+                            try:
+                                ms = int(line.split("=")[1].strip())
+                                secs = ms // 1000000
+                                pct = int((secs / duration) * 100) if duration > 0 else 0
+                                if pct > last_pct and pct % 5 == 0:
+                                    progress_queue.put_nowait(pct)
+                                    last_pct = pct
+                            except:
+                                pass
+                    proc.wait()
+                    progress_queue.put_nowait(-1)
+                    return proc.returncode
+                
+                loop = asyncio.get_event_loop()
+                return await loop.run_in_executor(None, ffmpeg_worker)
             
-            proc.wait()
+            async def monitor_progress():
+                while True:
+                    pct = await progress_queue.get()
+                    if pct == -1:
+                        break
+                    if progress_callback:
+                        try:
+                            await progress_callback(pct)
+                        except:
+                            pass
             
-            if proc.returncode != 0:
-                err = proc.stderr.read() if proc.stderr else ""
-                return False, f"Error: {err[:200]}", 0
+            monitor_task = asyncio.create_task(monitor_progress())
+            returncode = await run_ffmpeg_nonblocking()
+            await progress_queue.join()
+            monitor_task.cancel()
+            
+            if returncode != 0:
+                return False, f"Error en conversión", 0
             
             if new_filepath.exists():
                 new_size = new_filepath.stat().st_size
@@ -162,6 +190,10 @@ class FileService:
             return float(res.stdout.strip()) if res.stdout.strip() else 60
         except:
             return 60
+    
+    async def _get_duration_async(self, filepath: str) -> float:
+        loop = asyncio.get_event_loop()
+        return await loop.run_in_executor(None, self._get_duration, filepath)
     
     async def replace_file(self, original_path: str, new_path: str) -> bool:
         try:
