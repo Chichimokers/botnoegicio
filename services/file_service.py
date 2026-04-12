@@ -120,7 +120,6 @@ class FileService:
                 str(new_filepath)
             ]
             
-            progress_queue = asyncio.Queue()
             start_time = time.time()
             done_event = threading.Event()
             
@@ -134,36 +133,30 @@ class FileService:
                 done_event.set()
                 return proc.returncode
             
-            async def progress_monitor():
-                last_pct = 0
-                while not done_event.is_set():
-                    elapsed = time.time() - start_time
-                    if duration > 0:
-                        pct = min(99, int((elapsed / duration) * 100))
-                        if pct > last_pct and pct % 5 == 0:
-                            progress_queue.put_nowait(pct)
-                            last_pct = pct
-                    await asyncio.sleep(2)
-                
-                progress_queue.put_nowait(100)
-                progress_queue.put_nowait(-1)
-            
             loop = asyncio.get_event_loop()
-            ffmpeg_thread_handle = loop.run_in_executor(None, ffmpeg_thread)
-            monitor_task = asyncio.create_task(progress_monitor())
+            ffmpeg_task = loop.run_in_executor(None, ffmpeg_thread)
             
-            while True:
-                pct = await progress_queue.get()
-                if pct == -1:
-                    break
-                if progress_callback:
-                    try:
-                        await progress_callback(pct)
-                    except:
-                        pass
+            last_pct = 0
+            while not done_event.is_set():
+                await asyncio.sleep(2)
+                elapsed = time.time() - start_time
+                if duration > 0:
+                    pct = min(99, int((elapsed / duration) * 100))
+                    if pct > last_pct and pct % 5 == 0:
+                        if progress_callback:
+                            try:
+                                await progress_callback(pct)
+                            except:
+                                pass
+                        last_pct = pct
             
-            returncode = await ffmpeg_thread_handle
-            monitor_task.cancel()
+            if progress_callback:
+                try:
+                    await progress_callback(100)
+                except:
+                    pass
+            
+            returncode = await ffmpeg_task
             
             if returncode != 0:
                 return False, f"Error en conversión", 0
