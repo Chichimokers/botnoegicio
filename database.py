@@ -177,10 +177,35 @@ class Database:
         """, (size_bytes // (1024 * 1024), user_id))
         await self.db.commit()
     
+    async def get_user_by_id(self, user_id: int) -> Optional[Dict[str, Any]]:
+        async with self.db.execute("""
+            SELECT u.*, p.name as plan_name, p.max_compressions_monthly, p.max_video_conversions_monthly
+            FROM users u
+            LEFT JOIN plans p ON u.plan_id = p.id
+            WHERE u.id = ?
+        """, (user_id,)) as cursor:
+            row = await cursor.fetchone()
+            return dict(row) if row else None
+    
+    async def remove_user_by_id(self, user_id: int) -> bool:
+        await self.db.execute("DELETE FROM files WHERE user_id = ?", (user_id,))
+        await self.db.execute("DELETE FROM jobs WHERE user_id = ?", (user_id,))
+        await self.db.execute("DELETE FROM user_stats WHERE user_id = ?", (user_id,))
+        await self.db.execute("DELETE FROM users WHERE id = ?", (user_id,))
+        await self.db.commit()
+        return True
+    
     async def set_user_storage_limit(self, alias: str, limit_mb: int) -> bool:
         await self.db.execute("""
             UPDATE users SET storage_limit_mb = ? WHERE alias = ?
         """, (limit_mb, alias))
+        await self.db.commit()
+        return True
+    
+    async def set_user_storage_limit_by_id(self, user_id: int, limit_mb: int) -> bool:
+        await self.db.execute("""
+            UPDATE users SET storage_limit_mb = ? WHERE id = ?
+        """, (limit_mb, user_id))
         await self.db.commit()
         return True
     
@@ -192,6 +217,13 @@ class Database:
         await self.db.execute("""
             UPDATE users SET plan_id = ? WHERE alias = ?
         """, (plan[0], alias))
+        await self.db.commit()
+        return True
+    
+    async def assign_plan_by_id(self, user_id: int, plan_id: int) -> bool:
+        await self.db.execute("""
+            UPDATE users SET plan_id = ? WHERE id = ?
+        """, (plan_id, user_id))
         await self.db.commit()
         return True
     
@@ -233,6 +265,19 @@ class Database:
             if await cursor.fetchone():
                 return False
         await self.db.execute("DELETE FROM plans WHERE name = ?", (name,))
+        await self.db.commit()
+        return True
+    
+    async def update_plan_by_id(self, plan_id: int, max_compressions: int, max_videos: int) -> bool:
+        await self.db.execute("""
+            UPDATE plans SET max_compressions_monthly = ?, max_video_conversions_monthly = ?
+            WHERE id = ?
+        """, (max_compressions, max_videos, plan_id))
+        await self.db.commit()
+        return True
+    
+    async def delete_plan_by_id(self, plan_id: int) -> bool:
+        await self.db.execute("DELETE FROM plans WHERE id = ?", (plan_id,))
         await self.db.commit()
         return True
     
