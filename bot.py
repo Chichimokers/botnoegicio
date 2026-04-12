@@ -6,7 +6,7 @@ import logging
 import asyncio
 from pyrogram import Client, filters
 
-from config import BOT_TOKEN, ADMIN_ID, ensure_directories
+from config import BOT_TOKEN, ADMIN_ID, ensure_directories, API_ID, API_HASH
 from database import db
 from services.queue_manager import queue_manager
 from scheduler.tasks import start_scheduler, cleanup_on_startup
@@ -32,6 +32,8 @@ logger = logging.getLogger(__name__)
 app = Client(
     "botnegocio",
     bot_token=BOT_TOKEN,
+    api_id=API_ID,
+    api_hash=API_HASH,
     in_memory=True
 )
 
