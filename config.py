@@ -15,6 +15,9 @@ BOT_TOKEN = os.getenv("BOT_TOKEN", "")
 ADMIN_ID = int(os.getenv("ADMIN_ID", "0"))
 BOT_API_SERVER_URL = os.getenv("BOT_API_SERVER_URL", None)
 
+API_ID = os.getenv("API_ID", "")
+API_HASH = os.getenv("API_HASH", "")
+
 MAX_FILE_SIZE_MB = 100
 MAX_VIDEO_SIZE_MB = 2000
 FILE_RETENTION_DAYS = 3
