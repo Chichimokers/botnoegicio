@@ -1,0 +1,10 @@
+{
+  "adminNumber": "",
+  "grupos": [],
+  "settings": {
+    "intervaloMinutos": 30,
+    "delayEntreGrupos": 3
+  },
+  "envioAutomatico": false,
+  "ultimoEnvio": null
+}

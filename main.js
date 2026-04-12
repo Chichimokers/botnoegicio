@@ -2,6 +2,8 @@ const { Client, LocalAuth } = require('whatsapp-web.js');
 const qrcode = require('qrcode-terminal');
 const fs = require('fs');
 
+const adminPanel = require('./admin-panel');
+
 const KEYWORDS = [
     'precio', 'precios', 'info', 'cuanto', 'cuesta', 'cuanto cuesta',
     'vale', 'cuanto vale', 'interesa', 'disponibilidad', 'tienes',
@@ -18,6 +20,9 @@ const client = new Client({
         args: ['--no-sandbox', '--disable-setuid-sandbox']
     }
 });
+
+adminPanel.cargarConfig();
+adminPanel.cargarCola();
 
 function obtenerMensajeRespuesta() {
     try {
@@ -42,10 +47,25 @@ function contieneKeyword(texto) {
 
 client.on('ready', () => {
     myId = client.info.wid._serialized;
+    
+    const config = adminPanel.cargarConfig();
+    
     console.log('\n========================================');
     console.log('✅ BOT CONECTADO Y LISTO!');
     console.log(`📱 Tu ID: ${myId}`);
+    if (config.adminNumber) {
+        console.log(`👤 Admin: ${config.adminNumber}`);
+    } else {
+        console.log('👤 Admin: PENDIENTE (primer mensaje lo configura)');
+    }
+    console.log(`📋 Grupos: ${config.grupos.length}`);
+    console.log(`🔄 Envio: ${config.envioAutomatico ? 'ACTIVO' : 'DETENIDO'}`);
     console.log('========================================\n');
+    
+    if (config.envioAutomatico) {
+        adminPanel.iniciarIntervalo(client);
+    }
+    
     console.log('🔔 Esperando mensajes...\n');
 });
 
@@ -66,28 +86,78 @@ client.on('message', async (msg) => {
         console.log(`   - De: ${contact.number || 'desconocido'}`);
         console.log(`   - Nombre: ${contact.name || contact.pushname || 'sin nombre'}`);
         console.log(`   - Mi contacto: ${contact.isMyContact ? '✅ SI' : '❌ NO'}`);
-        console.log(`   - Chat ID: ${chat.id?._serialized || 'N/A'}`);
         
         if (esMiMensaje) {
             console.log(`\n⏭️ IGNORADO: Es un mensaje propio`);
+            console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n');
             return;
         }
         
         const esMiContacto = contact.isMyContact;
+        const numero = contact.number;
         
         console.log(`\n🔎 ANALISIS DEL MENSAJE:`);
         console.log(`   - Body: "${msg.body || '(vacío)'}"`);
+        console.log(`   - Has media: ${msg.hasMedia ? '✅ SI' : '❌ NO'}`);
         console.log(`   - mentionedIds: [${(msg.mentionedIds || []).join(', ')}]`);
         console.log(`   - hasQuotedMsg: ${msg.hasQuotedMsg ? '✅ SI' : '❌ NO'}`);
         
-        if (msg.mentionedIds && msg.mentionedIds.length > 0) {
-            console.log(`   - Menciones: ${msg.mentionedIds.join(', ')}`);
+        const config = adminPanel.cargarConfig();
+        const esAdminMsg = adminPanel.esAdmin(numero);
+        console.log(`   - Es admin: ${esAdminMsg ? '✅ SI' : '❌ NO'}`);
+        
+        if (esAdminMsg) {
+            console.log(`\n🔐 MENSAJE DE ADMIN - PROCESANDO PANEL...`);
+            
+            if (msg.body?.toLowerCase().startsWith('!admin ')) {
+                console.log(`   → Comando admin detectado`);
+                await adminPanel.manejarMensajeAdmin(msg, client);
+                console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n');
+                return;
+            }
+            
+            if (msg.hasMedia && !msg.body?.toLowerCase().startsWith('!admin')) {
+                console.log(`   → Imagen/media del admin`);
+                const manejado = await adminPanel.manejarAgregarImagenAdmin(msg, client);
+                if (manejado) {
+                    console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n');
+                    return;
+                }
+            }
+            
+            if (msg.body?.trim() && !msg.body?.toLowerCase().startsWith('!admin')) {
+                console.log(`   → Texto del admin (no comando)`);
+                const manejado = await adminPanel.manejarAgregarTextoAdmin(msg, client);
+                if (manejado) {
+                    console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n');
+                    return;
+                }
+            }
+            
+            console.log(`   → Mensaje del admin (procesado)`);
+            console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n');
+            return;
         }
+        
+        if (chat.isGroup) {
+            console.log(`\n🔍 ANALIZANDO GRUPO...`);
+            
+            const chatInfo = await adminPanel.detectarGrupo(msg, client);
+            if (chatInfo.esGrupo) {
+                const esGrupoAdmin = config.grupos.find(g => g.id === chatInfo.id);
+                if (esGrupoAdmin) {
+                    console.log(`   - Grupo en lista de admin: ✅ SI`);
+                    console.log(`   - Procesando como grupo admin...`);
+                    console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n');
+                    return;
+                }
+            }
+        }
+        
+        console.log(`\n🔄 EVALUANDO CONDICIONES DE AUTO-RESPUESTA:`);
         
         let debeResponder = false;
         let razon = '';
-        
-        console.log(`\n🔄 EVALUANDO CONDICIONES:\n`);
         
         if (!esGrupo && !esMiContacto) {
             debeResponder = true;
@@ -132,7 +202,7 @@ client.on('message', async (msg) => {
             console.log(`   [3] ❌ No se puede verificar (myId no disponible)`);
         }
         
-        console.log(`\n📊 RESULTADO FINAL:`);
+        console.log(`\n📊 RESULTADO:`);
         console.log(`   Debe responder: ${debeResponder ? '✅ SI' : '❌ NO'}`);
         if (razon) console.log(`   Razon: ${razon}`);
         
@@ -140,8 +210,7 @@ client.on('message', async (msg) => {
             const respuesta = obtenerMensajeRespuesta();
             console.log(`\n📤 ENVIANDO RESPUESTA...`);
             await msg.reply(respuesta);
-            console.log(`✅ RESPUESTA ENVIADA EXITOSAMENTE!`);
-            console.log(`   Enviado a: ${contact.number || contact.name}`);
+            console.log(`✅ RESPUESTA ENVIADA!`);
         }
         
     } catch (err) {
