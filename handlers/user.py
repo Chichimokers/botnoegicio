@@ -113,6 +113,14 @@ async def callback_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     elif data.startswith("file_"):
         await handle_file_action(query, db_user, data)
     
+    elif data.startswith("user_upload_"):
+        file_id = int(data.replace("user_upload_", ""))
+        await handle_user_upload(query, db_user, file_id)
+    
+    elif data.startswith("user_del_"):
+        file_id = int(data.replace("user_del_", ""))
+        await handle_user_delete(query, db_user, file_id)
+    
     elif data.startswith("vid_"):
         await handle_video_quality(query, db_user, data)
 
@@ -132,17 +140,81 @@ async def show_files(query, db_user):
         return
     
     text = "📁 Tus archivos:\n\n"
+    keyboard = []
     for i, f in enumerate(files[:10], 1):
         days = get_days_until_expiry(f["created_at"])
         icon = "🎬" if f["is_video"] else "📄"
         text += f"{i}. {icon} {f['filename']}\n"
-        text += f"   {format_bytes(f['size_bytes'])} | ⏱ {days}d\n\n"
+        text += f"   {format_bytes(f['size_bytes'])} | ⏱ {days}d\n"
+        
+        keyboard.append([
+            InlineKeyboardButton(f"📤", callback_data=f"user_upload_{f['id']}"),
+            InlineKeyboardButton(f"🗑️", callback_data=f"user_del_{f['id']}")
+        ])
     
     if len(files) > 10:
-        text += f"... y {len(files) - 10} más"
+        text += f"\n... y {len(files) - 10} más"
     
-    keyboard = [[InlineKeyboardButton("◀️ Menú", callback_data="back_main")]]
+    keyboard.append([InlineKeyboardButton("◀️ Menú", callback_data="back_main")])
     await query.edit_message_text(text, reply_markup=InlineKeyboardMarkup(keyboard))
+
+async def handle_user_upload(query, db_user, file_id):
+    from pyrogram.types import InlineKeyboardButton
+    
+    file_info = await db.get_file_by_id(file_id)
+    if not file_info:
+        await query.answer("Archivo no encontrado", show_alert=True)
+        return
+    
+    if file_info["user_id"] != db_user["id"]:
+        await query.answer("No tienes permisos", show_alert=True)
+        return
+    
+    from services.file_service import FileService
+    from keyboards.inline import get_back_main_keyboard
+    file_service = FileService(query._client)
+    
+    await query.edit_message_text(f"📤 Subiendo {file_info['filename']}...")
+    
+    async def up_progress(pct):
+        try:
+            bar = "█" * (pct // 5) + "░" * (20 - pct // 5)
+            await query.edit_message_text(f"📤 Subiendo...\n[{bar}] {pct}%")
+        except:
+            pass
+    
+    success, msg = await file_service.send_file_to_chat(
+        query.from_user.id,
+        file_info["filepath"],
+        file_info["filename"],
+        up_progress
+    )
+    
+    if success:
+        await query.edit_message_text(f"✅ Archivo enviado!\n📁 {file_info['filename']}")
+    else:
+        await query.edit_message_text(f"❌ Error: {msg}")
+
+async def handle_user_delete(query, db_user, file_id):
+    from keyboards.inline import get_back_main_keyboard
+    
+    file_info = await db.get_file_by_id(file_id)
+    if not file_info:
+        await query.answer("Archivo no encontrado", show_alert=True)
+        return
+    
+    if file_info["user_id"] != db_user["id"]:
+        await query.answer("No tienes permisos", show_alert=True)
+        return
+    
+    from services.file_service import FileService
+    file_service = FileService(query._client)
+    
+    await file_service.delete_file(file_info["filepath"])
+    await db.delete_file(file_id)
+    
+    await query.edit_message_text(f"✅ Archivo eliminado\n{file_info['filename']}")
+    await show_files(query, db_user)
 
 async def show_usage(query, db_user):
     stats = await db.get_user_stats(db_user["id"])
