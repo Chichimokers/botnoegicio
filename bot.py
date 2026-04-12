@@ -391,8 +391,9 @@ def main():
     ensure_directories()
     
     import asyncio
+    from functools import partial
     
-    async def init_bot():
+    async def init_and_run():
         logger.info("Inicializando base de datos...")
         await db.connect()
         await db.init_db()
@@ -413,9 +414,11 @@ def main():
         cleanup_on_startup()
         
         logger.info("Bot iniciado correctamente!")
+        
+        await app.start()
+        await asyncio.Event().wait()
     
-    asyncio.run(init_bot())
-    app.run()
+    asyncio.run(init_and_run())
 
 if __name__ == "__main__":
     main()
