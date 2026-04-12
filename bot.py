@@ -84,26 +84,42 @@ async def check_user(client, message):
 
 @app.on_message(filters.command("start"))
 async def start_command(client, message):
-    db_user = await check_user(client, message)
-    if not db_user:
-        return
-    
-    stats = await db.get_user_stats(db_user["id"])
-    files = await db.get_user_files(db_user["id"])
-    
-    text = get_user_text(db_user, stats, files)
-    is_admin = db_user.get("telegram_id") == ADMIN_ID or db_user.get("alias", "").lower() == "admin"
-    
-    await message.reply(text, reply_markup=get_main_menu_keyboard(is_admin))
+    try:
+        print(f"📩 Comando /start de: {message.from_user.id} (@{message.from_user.username})")
+        db_user = await check_user(client, message)
+        if not db_user:
+            return
+        
+        stats = await db.get_user_stats(db_user["id"])
+        files = await db.get_user_files(db_user["id"])
+        
+        text = get_user_text(db_user, stats, files)
+        is_admin = db_user.get("telegram_id") == ADMIN_ID or db_user.get("alias", "").lower() == "admin"
+        
+        await message.reply(text, reply_markup=get_main_menu_keyboard(is_admin))
+        print(f"✅ Respuesta enviada a @{message.from_user.username}")
+    except Exception as e:
+        print(f"❌ Error en start_command: {e}")
+        import traceback
+        traceback.print_exc()
 
 @app.on_message(filters.command("admin"))
 async def admin_command(client, message):
-    if message.from_user.id != ADMIN_ID:
-        await message.reply("⛔ Solo el administrador.")
-        return
-    
-    text = "⚙️ Panel de Administración\n\nSelecciona una opción:"
-    await message.reply(text, reply_markup=get_admin_menu_keyboard())
+    try:
+        if message.from_user.id != ADMIN_ID:
+            await message.reply("⛔ Solo el administrador.")
+            return
+        
+        text = "⚙️ Panel de Administración\n\nSelecciona una opción:"
+        await message.reply(text, reply_markup=get_admin_menu_keyboard())
+    except Exception as e:
+        print(f"❌ Error en admin_command: {e}")
+        import traceback
+        traceback.print_exc()
+
+@app.on_message()
+async def any_message(client, message):
+    print(f"📨 Mensaje recibido: {message.text or message.media or message.from_user.id}")
 
 @app.on_message(filters.command("registrar"))
 async def registrar_command(client, message):
@@ -412,16 +428,23 @@ def main():
         
         cleanup_on_startup()
         
-        logger.info("Bot iniciado correctamente!")
+        print("✅ Bot iniciado correctamente!")
+        print("📡 Esperando mensajes...")
         
         await app.start()
-        print("Bot running... Press Ctrl+C to stop")
+        
+        me = await app.get_me()
+        print(f"🤖 Bot conectado: @{me.username}")
+        
         await asyncio.Event().wait()
     
     try:
         asyncio.run(init_and_run())
     except KeyboardInterrupt:
-        logger.info("Bot detenido")
+        print("Bot detenido por usuario")
+    except Exception as e:
+        logger.error(f"Error fatal: {e}")
+        print(f"Error fatal: {e}")
 
 if __name__ == "__main__":
     main()
