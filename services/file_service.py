@@ -7,6 +7,8 @@ import tempfile
 import subprocess
 import zipfile
 import asyncio
+import threading
+import time
 from pathlib import Path
 from typing import Optional, Tuple
 from config import get_user_data_dir, MAX_FILE_SIZE_MB, MAX_VIDEO_SIZE_MB, VIDEO_QUALITIES
@@ -114,57 +116,54 @@ class FileService:
                 "-c:a", "aac",
                 "-b:a", audio_bitrate,
                 "-preset", "fast",
-                "-progress", "pipe:1",
+                "-loglevel", "error",
                 str(new_filepath)
             ]
             
             progress_queue = asyncio.Queue()
+            start_time = time.time()
+            done_event = threading.Event()
             
-            def ffmpeg_worker():
-                DEVNULL = subprocess.DEVNULL
-                proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=DEVNULL)
-                last_pct = 0
-                while True:
-                    line = proc.stdout.readline()
-                    if not line:
-                        if proc.poll() is not None:
-                            break
-                    else:
-                        try:
-                            line_decoded = line.decode('utf-8', errors='ignore').strip()
-                            if line_decoded.startswith("out_time_ms="):
-                                ms = int(line_decoded.split("=")[1].strip())
-                                secs = ms // 1000000
-                                pct = int((secs / duration) * 100) if duration > 0 else 0
-                                if pct > last_pct and pct % 5 == 0:
-                                    progress_queue.put_nowait(pct)
-                                    last_pct = pct
-                        except:
-                            pass
+            def ffmpeg_thread():
+                proc = subprocess.Popen(
+                    cmd,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL
+                )
                 proc.wait()
-                progress_queue.put_nowait(-1)
+                done_event.set()
                 return proc.returncode
             
-            async def monitor_progress():
-                while True:
-                    pct = await progress_queue.get()
-                    if pct == -1:
-                        break
-                    if progress_callback:
-                        try:
-                            await progress_callback(pct)
-                        except:
-                            pass
+            async def progress_monitor():
+                last_pct = 0
+                while not done_event.is_set():
+                    elapsed = time.time() - start_time
+                    if duration > 0:
+                        pct = min(99, int((elapsed / duration) * 100))
+                        if pct > last_pct and pct % 5 == 0:
+                            progress_queue.put_nowait(pct)
+                            last_pct = pct
+                    await asyncio.sleep(2)
+                
+                progress_queue.put_nowait(100)
+                progress_queue.put_nowait(-1)
             
             loop = asyncio.get_event_loop()
-            monitor_task = asyncio.create_task(monitor_progress())
-            returncode = await loop.run_in_executor(None, ffmpeg_worker)
-            await asyncio.sleep(0.5)
+            ffmpeg_thread_handle = loop.run_in_executor(None, ffmpeg_thread)
+            monitor_task = asyncio.create_task(progress_monitor())
+            
+            while True:
+                pct = await progress_queue.get()
+                if pct == -1:
+                    break
+                if progress_callback:
+                    try:
+                        await progress_callback(pct)
+                    except:
+                        pass
+            
+            returncode = await ffmpeg_thread_handle
             monitor_task.cancel()
-            try:
-                await monitor_task
-            except:
-                pass
             
             if returncode != 0:
                 return False, f"Error en conversión", 0
