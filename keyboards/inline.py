@@ -1,41 +1,43 @@
 """
 Botones inline para menús del bot
 """
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
-from telegram.ext import ContextTypes
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 
 def get_main_menu_keyboard(is_admin: bool = False) -> InlineKeyboardMarkup:
     keyboard = [
         [
-            InlineKeyboardButton("📁 Mis Archivos", callback_data="menu_files"),
-            InlineKeyboardButton("📊 Mi Uso", callback_data="menu_usage"),
+            InlineKeyboardButton("📁 Mis Archivos", callback_data="action_files"),
+            InlineKeyboardButton("📊 Mi Uso", callback_data="action_usage"),
         ],
         [
-            InlineKeyboardButton("📦 Comprimir", callback_data="menu_compress"),
-            InlineKeyboardButton("🎬 Convertir Video", callback_data="menu_convert"),
+            InlineKeyboardButton("📦 Comprimir", callback_data="action_compress"),
+            InlineKeyboardButton("🎬 Convertir Video", callback_data="action_convert"),
         ],
         [
-            InlineKeyboardButton("📋 Mis Trabajos", callback_data="menu_jobs"),
-            InlineKeyboardButton("❓ Ayuda", callback_data="menu_help"),
+            InlineKeyboardButton("📋 Mis Trabajos", callback_data="action_jobs"),
+            InlineKeyboardButton("❓ Ayuda", callback_data="action_help"),
+        ],
+        [
+            InlineKeyboardButton("📤 Subir Archivo", callback_data="action_upload"),
         ],
     ]
     if is_admin:
         keyboard.insert(0, [
-            InlineKeyboardButton("⚙️ Panel Admin", callback_data="menu_admin"),
+            InlineKeyboardButton("⚙️ Panel Admin", callback_data="action_admin"),
         ])
     return InlineKeyboardMarkup(keyboard)
 
 def get_admin_menu_keyboard() -> InlineKeyboardMarkup:
     keyboard = [
         [
-            InlineKeyboardButton("👥 Usuarios", callback_data="admin_users"),
-            InlineKeyboardButton("📋 Planes", callback_data="admin_plans"),
+            InlineKeyboardButton("👥 Gestión Usuarios", callback_data="admin_users"),
+            InlineKeyboardButton("📋 Gestión Planes", callback_data="admin_plans"),
         ],
         [
             InlineKeyboardButton("📊 Estadísticas", callback_data="admin_stats"),
         ],
         [
-            InlineKeyboardButton("◀️ Volver", callback_data="menu_main"),
+            InlineKeyboardButton("◀️ Volver al Menú", callback_data="back_main"),
         ],
     ]
     return InlineKeyboardMarkup(keyboard)
@@ -47,11 +49,14 @@ def get_user_management_keyboard() -> InlineKeyboardMarkup:
             InlineKeyboardButton("➖ Eliminar Usuario", callback_data="admin_removeuser"),
         ],
         [
-            InlineKeyboardButton("📋 Ver Usuarios", callback_data="admin_listusers"),
+            InlineKeyboardButton("📋 Ver Todos", callback_data="admin_listusers"),
             InlineKeyboardButton("💾 Ajustar Storage", callback_data="admin_setstorage"),
         ],
         [
-            InlineKeyboardButton("◀️ Volver", callback_data="admin_back"),
+            InlineKeyboardButton("👤 Info Usuario", callback_data="admin_userinfo"),
+        ],
+        [
+            InlineKeyboardButton("◀️ Volver", callback_data="back_admin"),
         ],
     ]
     return InlineKeyboardMarkup(keyboard)
@@ -70,76 +75,80 @@ def get_plan_management_keyboard() -> InlineKeyboardMarkup:
             InlineKeyboardButton("🎯 Asignar Plan", callback_data="admin_assignplan"),
         ],
         [
-            InlineKeyboardButton("◀️ Volver", callback_data="admin_back"),
+            InlineKeyboardButton("◀️ Volver", callback_data="back_admin"),
         ],
     ]
     return InlineKeyboardMarkup(keyboard)
 
-def get_video_quality_keyboard(filename: str) -> InlineKeyboardMarkup:
+def get_back_main_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([[
+        InlineKeyboardButton("◀️ Menú Principal", callback_data="back_main")
+    ]])
+
+def get_back_admin_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([[
+        InlineKeyboardButton("◀️ Panel Admin", callback_data="back_admin")
+    ]])
+
+def get_cancel_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([[
+        InlineKeyboardButton("❌ Cancelar", callback_data="back_main")
+    ]])
+
+def get_plans_list_keyboard(action: str = "assign") -> InlineKeyboardMarkup:
     keyboard = [
-        [
-            InlineKeyboardButton("📺 480p (Mejor compresión)", callback_data=f"convert_480p_{filename}"),
-            InlineKeyboardButton("📺 720p (Mejor calidad)", callback_data=f"convert_720p_{filename}"),
-        ],
-        [
-            InlineKeyboardButton("◀️ Cancelar", callback_data="menu_files"),
-        ],
+        [InlineKeyboardButton("🥉 Free (3 comp, 1 video)", callback_data=f"plan_free")],
+        [InlineKeyboardButton("🥈 Basic (10 comp, 5 videos)", callback_data=f"plan_basic")],
+        [InlineKeyboardButton("🥇 Pro (30 comp, 15 videos)", callback_data=f"plan_pro")],
+        [InlineKeyboardButton("🏆 Premium (100 comp, 50 videos)", callback_data=f"plan_premium")],
+        [InlineKeyboardButton("♾️ Unlimited", callback_data=f"plan_unlimited")],
+        [InlineKeyboardButton("◀️ Cancelar", callback_data="back_admin")],
     ]
     return InlineKeyboardMarkup(keyboard)
 
-def get_file_actions_keyboard(filename: str, is_video: bool = False) -> InlineKeyboardMarkup:
+def get_quality_keyboard(filename: str) -> InlineKeyboardMarkup:
+    keyboard = [
+        [InlineKeyboardButton("📺 480p (Más pequeño)", callback_data=f"vid_480p_{filename}")],
+        [InlineKeyboardButton("📺 720p (Mejor calidad)", callback_data=f"vid_720p_{filename}")],
+        [InlineKeyboardButton("◀️ Cancelar", callback_data="action_files")],
+    ]
+    return InlineKeyboardMarkup(keyboard)
+
+def get_file_keyboard(filename: str, is_video: bool = False) -> InlineKeyboardMarkup:
     keyboard = [
         [
-            InlineKeyboardButton("📥 Descargar", callback_data=f"download_{filename}"),
-            InlineKeyboardButton("🗑️ Eliminar", callback_data=f"delete_{filename}"),
+            InlineKeyboardButton("📥 Descargar", callback_data=f"file_download_{filename}"),
+            InlineKeyboardButton("🗑️ Eliminar", callback_data=f"file_delete_{filename}"),
         ],
     ]
-    if not is_video:
+    if is_video:
         keyboard.append([
-            InlineKeyboardButton("📦 Comprimir", callback_data=f"compress_{filename}"),
+            InlineKeyboardButton("🎬 Convertir", callback_data=f"file_convert_{filename}"),
         ])
     else:
         keyboard.append([
-            InlineKeyboardButton("🎬 Convertir", callback_data=f"quality_{filename}"),
+            InlineKeyboardButton("📦 Comprimir", callback_data=f"file_compress_{filename}"),
         ])
     keyboard.append([
-        InlineKeyboardButton("◀️ Volver", callback_data="menu_files"),
+        InlineKeyboardButton("◀️ Volver", callback_data="action_files"),
     ])
     return InlineKeyboardMarkup(keyboard)
 
-def get_jobs_keyboard(job_id: int, status: str) -> InlineKeyboardMarkup:
-    keyboard = []
-    if status == "pending":
-        keyboard.append([
-            InlineKeyboardButton("❌ Cancelar", callback_data=f"canceljob_{job_id}"),
-        ])
-    keyboard.append([
-        InlineKeyboardButton("◀️ Volver", callback_data="menu_jobs"),
-    ])
-    return InlineKeyboardMarkup(keyboard)
-
-def get_confirm_keyboard(action: str, item: str) -> InlineKeyboardMarkup:
+def get_confirm_keyboard(action: str, data: str) -> InlineKeyboardMarkup:
     keyboard = [
         [
-            InlineKeyboardButton("✅ Sí", callback_data=f"confirm_{action}_{item}"),
-            InlineKeyboardButton("❌ No", callback_data=f"cancel_{action}_{item}"),
+            InlineKeyboardButton("✅ Sí", callback_data=f"confirm_{action}_{data}"),
+            InlineKeyboardButton("❌ No", callback_data=f"cancel_{action}_{data}"),
         ],
     ]
     return InlineKeyboardMarkup(keyboard)
 
-def get_back_keyboard(callback_data: str = "menu_main") -> InlineKeyboardMarkup:
+def get_jobs_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([[
-        InlineKeyboardButton("◀️ Volver", callback_data=callback_data)
+        InlineKeyboardButton("◀️ Volver al Menú", callback_data="back_main")
     ]])
 
-def get_plans_list_keyboard(plans: list, action_prefix: str = "assign_") -> InlineKeyboardMarkup:
-    keyboard = []
-    for plan in plans:
-        keyboard.append([
-            InlineKeyboardButton(
-                f"{plan['name']} (Comp: {plan['max_compressions_monthly']}, Vid: {plan['max_video_conversions_monthly']})",
-                callback_data=f"{action_prefix}{plan['name']}"
-            )
-        ])
-    keyboard.append([InlineKeyboardButton("◀️ Cancelar", callback_data="admin_back")])
-    return InlineKeyboardMarkup(keyboard)
+def get_input_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([[
+        InlineKeyboardButton("📤 Enviar Archivo", callback_data="action_upload"),
+    ]])

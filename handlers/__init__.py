@@ -13,28 +13,13 @@ from handlers.admin import (
     addplan_command,
     editplan_command,
     deleteplan_command,
-    userinfo_command
+    userinfo_command,
+    show_admin_menu
 )
 
 from handlers.user import (
     start_command,
-    menu_files,
-    menu_usage,
-    menu_compress,
-    menu_convert,
-    menu_jobs,
-    menu_help,
-    menu_main_callback,
-    files_command,
-    usage_command,
-    compress_command,
-    convert_command,
-    delete_command,
-    download_command,
-    myjobs_command
-)
-
-from handlers.files import (
+    callback_handler,
     handle_document,
     handle_video,
     handle_photo
@@ -53,21 +38,9 @@ __all__ = [
     "editplan_command",
     "deleteplan_command",
     "userinfo_command",
+    "show_admin_menu",
     "start_command",
-    "menu_files",
-    "menu_usage",
-    "menu_compress",
-    "menu_convert",
-    "menu_jobs",
-    "menu_help",
-    "menu_main_callback",
-    "files_command",
-    "usage_command",
-    "compress_command",
-    "convert_command",
-    "delete_command",
-    "download_command",
-    "myjobs_command",
+    "callback_handler",
     "handle_document",
     "handle_video",
     "handle_photo"
