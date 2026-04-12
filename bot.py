@@ -233,8 +233,14 @@ async def callback_handler(client, callback):
         await show_help(client, callback)
     elif data == "action_upload":
         await show_upload_help(client, callback)
-    elif data.startswith("upload_"):
+    elif data.startswith("upload_") and "_del" not in data:
         await handle_upload_to_chat(client, callback, db_user, data)
+    elif data.startswith("user_upload_"):
+        file_id = int(data.replace("user_upload_", ""))
+        await handle_user_file_upload(client, callback, db_user, file_id)
+    elif data.startswith("user_del_"):
+        file_id = int(data.replace("user_del_", ""))
+        await handle_user_file_delete(client, callback, db_user, file_id)
     elif data == "action_admin":
         await callback.message.edit("⚙️ Panel de Administración\n\nSelecciona una opción:", reply_markup=get_admin_menu_keyboard())
     elif data.startswith("compress_"):
@@ -320,16 +326,23 @@ async def show_files(client, callback, db_user):
         return
     
     text = "📁 Tus archivos:\n\n"
+    keyboard = []
     for i, f in enumerate(files[:10], 1):
         days = get_days_until_expiry(f["created_at"])
         icon = "🎬" if f["is_video"] else "📄"
         text += f"{i}. {icon} {f['filename']}\n"
-        text += f"   {format_bytes(f['size_bytes'])} | ⏱ {days}d\n\n"
+        text += f"   {format_bytes(f['size_bytes'])} | ⏱ {days}d\n"
+        
+        keyboard.append([
+            InlineKeyboardButton(f"📤", callback_data=f"user_upload_{f['id']}"),
+            InlineKeyboardButton(f"🗑️", callback_data=f"user_del_{f['id']}")
+        ])
     
     if len(files) > 10:
-        text += f"... y {len(files) - 10} más"
+        text += f"\n... y {len(files) - 10} más"
     
-    await callback.message.edit(text, reply_markup=get_back_main_keyboard())
+    keyboard.append([InlineKeyboardButton("◀️ Menú", callback_data="back_main")])
+    await callback.message.edit(text, reply_markup=InlineKeyboardMarkup(keyboard))
 
 async def show_usage(client, callback, db_user):
     stats = await db.get_user_stats(db_user["id"])
@@ -640,6 +653,63 @@ async def handle_upload_to_chat(client, callback, db_user, data):
         await callback.answer("📤 Archivo enviado al chat", show_alert=True)
     else:
         await callback.message.edit(f"❌ Error al enviar: {msg}")
+
+async def handle_user_file_upload(client, callback, db_user, file_id):
+    file_info = await db.get_file_by_id(file_id)
+    if not file_info:
+        await callback.answer("Archivo no encontrado", show_alert=True)
+        return
+    
+    from services.file_service import FileService
+    file_service = FileService(client)
+    
+    async def up_progress(pct):
+        try:
+            bar = "█" * (pct // 5) + "░" * (20 - pct // 5)
+            await callback.message.edit(f"📤 Subiendo...\n[{bar}] {pct}%")
+        except:
+            pass
+    
+    await callback.message.edit(f"📤 Subiendo {file_info['filename']}...")
+    
+    success, msg = await file_service.send_file_to_chat(
+        callback.from_user.id,
+        file_info["filepath"],
+        file_info["filename"],
+        up_progress
+    )
+    
+    if success:
+        await callback.message.edit(f"✅ Archivo enviado!\n📁 {file_info['filename']}")
+        await callback.answer("📤 Enviado", show_alert=True)
+    else:
+        await callback.message.edit(f"❌ Error: {msg}")
+
+async def handle_user_file_delete(client, callback, db_user, file_id):
+    file_info = await db.get_file_by_id(file_id)
+    if not file_info:
+        await callback.answer("Archivo no encontrado", show_alert=True)
+        return
+    
+    from services.file_service import FileService
+    file_service = FileService(client)
+    
+    await file_service.delete_file(file_info["filepath"])
+    await db.delete_file(file_id)
+    
+    await callback.message.edit(f"✅ Archivo eliminado\n{file_info['filename']}")
+    
+    files = await db.get_user_files(db_user["id"])
+    keyboard = []
+    for f in files[:10]:
+        keyboard.append([
+            InlineKeyboardButton(f"📤", callback_data=f"user_upload_{f['id']}"),
+            InlineKeyboardButton(f"🗑️", callback_data=f"user_del_{f['id']}")
+        ])
+    keyboard.append([InlineKeyboardButton("◀️ Menú", callback_data="back_main")])
+    
+    text = "📁 Tus archivos:\n(pulsa refresh si no aparece)"
+    await callback.message.edit(text, reply_markup=InlineKeyboardMarkup(keyboard))
 
 async def handle_convert_file(client, callback, db_user, data):
     file_id = data.replace("convert_", "")
