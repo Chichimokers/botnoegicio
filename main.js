@@ -47,6 +47,7 @@ function contieneKeyword(texto) {
 
 client.on('ready', () => {
     myId = client.info.wid._serialized;
+    adminPanel.setMyId(myId);
     
     const config = adminPanel.cargarConfig();
     
@@ -56,7 +57,7 @@ client.on('ready', () => {
     if (config.adminNumber) {
         console.log(`👤 Admin: ${config.adminNumber}`);
     } else {
-        console.log('👤 Admin: PENDIENTE (primer mensaje lo configura)');
+        console.log('👤 Admin: PENDIENTE (enviate un mensaje a ti mismo)');
     }
     console.log(`📋 Grupos: ${config.grupos.length}`);
     console.log(`🔄 Envio: ${config.envioAutomatico ? 'ACTIVO' : 'DETENIDO'}`);
@@ -107,34 +108,9 @@ client.on('message', async (msg) => {
         console.log(`   - Es admin: ${esAdminMsg ? '✅ SI' : '❌ NO'}`);
         
         if (esAdminMsg) {
-            console.log(`\n🔐 MENSAJE DE ADMIN - PROCESANDO PANEL...`);
+            console.log(`\n🔐 MENSAJE DE ADMIN - PROCESANDO...`);
             
-            if (msg.body?.toLowerCase().startsWith('!admin ')) {
-                console.log(`   → Comando admin detectado`);
-                await adminPanel.manejarMensajeAdmin(msg, client);
-                console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n');
-                return;
-            }
-            
-            if (msg.hasMedia && !msg.body?.toLowerCase().startsWith('!admin')) {
-                console.log(`   → Imagen/media del admin`);
-                const manejado = await adminPanel.manejarAgregarImagenAdmin(msg, client);
-                if (manejado) {
-                    console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n');
-                    return;
-                }
-            }
-            
-            if (msg.body?.trim() && !msg.body?.toLowerCase().startsWith('!admin')) {
-                console.log(`   → Texto del admin (no comando)`);
-                const manejado = await adminPanel.manejarAgregarTextoAdmin(msg, client);
-                if (manejado) {
-                    console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n');
-                    return;
-                }
-            }
-            
-            console.log(`   → Mensaje del admin (procesado)`);
+            await adminPanel.manejarMensajeAdmin(msg, client);
             console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n');
             return;
         }

@@ -12,6 +12,11 @@ if (!fs.existsSync(MEDIA_DIR)) {
 let config = {};
 let cola = { cola: [], ultimoId: 0 };
 let intervaloEnvio = null;
+let myId = null;
+
+function setMyId(id) {
+    myId = id;
+}
 
 function cargarConfig() {
     try {
@@ -556,25 +561,64 @@ async function procesarComando(msg, args, client) {
 
 async function manejarMensajeAdmin(msg, client) {
     const contact = await msg.getContact();
+    const chat = await msg.getChat();
     const numero = contact.number;
+    const chatId = chat.id._serialized;
+    
+    console.log(`\n🔐 PROCESANDO MENSAJE DE: ${numero}`);
     
     if (!config.adminNumber) {
         config.adminNumber = numero;
         guardarConfig();
         console.log(`\n👤 Admin configurado: ${numero}`);
-        await msg.reply(`✅ *ADMIN CONFIGURADO*\n\nTú número ${numero} ha sido establecido como administrador.\n\nUsa \`!admin help\` para ver los comandos disponibles.`);
+        await msg.reply(`✅ *ADMIN CONFIGURADO*\n\nUsa \`!admin help\` para ver comandos disponibles.`);
     }
     
     if (!esAdmin(numero)) {
-        console.log(`Mensaje de no-admin ignorado: ${numero}`);
+        console.log(`❌ Mensaje de no-admin ignorado: ${numero}`);
         return false;
     }
     
-    const cuerpo = msg.body.trim();
+    const cuerpo = msg.body?.trim() || '';
     
-    if (cuerpo.toLowerCase().startsWith('!admin ')) {
-        const args = cuerpo.slice(7).split(' ').filter(a => a);
+    if (msg.hasMedia) {
+        console.log(`   → Procesando imagen/media del admin`);
+        try {
+            const media = await msg.downloadMedia();
+            const filepath = await guardarMedia(media, 'imagen');
+            
+            const item = await agregarACola('imagen', msg.body || '', filepath);
+            const colaActual = obtenerCola();
+            
+            await msg.reply(`✅ *IMAGEN AGREGADA A COLA*\n\n📋 Cola: ${colaActual.length} mensajes\n📦 Posicion: #${item.id}\n\nUsa \`!admin cola\` para ver.`);
+            console.log(`\n📷 Imagen agregada a cola (#${item.id})`);
+            return true;
+        } catch (err) {
+            console.error('Error guardando imagen:', err.message);
+            await msg.reply(`❌ Error al procesar imagen: ${err.message}`);
+            return true;
+        }
+    }
+    
+    if (cuerpo.toLowerCase().startsWith('!admin')) {
+        if (cuerpo.toLowerCase() === '!admin') {
+            await mostrarAyuda(client, msg);
+            return true;
+        }
+        
+        const args = cuerpo.slice(8).split(' ').filter(a => a);
+        console.log(`   → Ejecutando: !admin ${args.join(' ')}`);
         await procesarComando(msg, args, client);
+        return true;
+    }
+    
+    if (cuerpo.trim()) {
+        console.log(`   → Agregando texto a cola`);
+        const item = await agregarACola('texto', cuerpo, null);
+        const colaActual = obtenerCola();
+        
+        await msg.reply(`✅ *TEXTO AGREGADO A COLA*\n\n📋 Cola: ${colaActual.length} mensajes\n📦 Posicion: #${item.id}\n\nUsa \`!admin cola\` para ver.`);
+        console.log(`\n📝 Texto agregado a cola (#${item.id})`);
         return true;
     }
     
@@ -659,5 +703,6 @@ module.exports = {
     manejarReenvioDeGrupo,
     manejarAgregarImagenAdmin,
     manejarAgregarTextoAdmin,
-    formatearFecha
+    formatearFecha,
+    setMyId
 };
