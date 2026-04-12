@@ -46,13 +46,20 @@ async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     
     if not db_user:
         is_admin = user.id == ADMIN_ID
+        
         if is_admin:
             await db.add_admin(user.id, user.username or "admin")
             await db.add_user(user.id, user.username or "admin", "admin")
             db_user = await db.get_user_by_telegram_id(user.id)
         else:
+            from keyboards.inline import get_cancel_keyboard
             await update.message.reply_text(
-                "⛔ No tienes acceso a este bot.\n\nContacta con el administrador."
+                "👋 ¡Bienvenido!\n\n"
+                "Este bot requiere registro.\n\n"
+                "📝 El admin debe agregarte con:\n"
+                "`/adduser tu_alias`\n\n"
+                "Después escribe /start de nuevo.",
+                parse_mode="Markdown"
             )
             return
     
@@ -425,6 +432,45 @@ async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
     else:
         await update.message.reply_text(f"❌ Error: {filepath}")
+
+async def registrar_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    user = update.effective_user
+    
+    if not context.args:
+        await update.message.reply_text(
+            "📝 Registro\n\n"
+            "Uso: /registrar tu_alias\n\n"
+            "Ejemplo: /registrar juan"
+        )
+        return
+    
+    alias = context.args[0].lower()
+    
+    db_user = await db.get_user_by_telegram_id(user.id)
+    if db_user:
+        await update.message.reply_text("❌ Ya estás registrado.")
+        return
+    
+    pending_user = await db.get_user_by_alias(alias)
+    if not pending_user:
+        await update.message.reply_text(f"❌ El alias '{alias}' no existe. Pide al admin que te registre.")
+        return
+    
+    if pending_user["telegram_id"] != 0:
+        await update.message.reply_text("❌ Este alias ya está registrado.")
+        return
+    
+    await db.db.execute("""
+        UPDATE users SET telegram_id = ?, username = ?, is_active = 1
+        WHERE id = ?
+    """, (user.id, user.username, pending_user["id"]))
+    await db.db.commit()
+    
+    await update.message.reply_text(
+        f"✅ ¡Registrado como {alias}!\n\n"
+        "Ahora escribe /start para comenzar.",
+        reply_markup=get_main_menu_keyboard()
+    )
 
 files_command = start_command
 usage_command = start_command
