@@ -245,10 +245,15 @@ class Database:
     
     async def get_all_plans(self) -> List[Dict[str, Any]]:
         plans = []
-        async with self.db.execute("SELECT * FROM plans ORDER BY id") as cursor:
+        async with self.db.execute("SELECT * FROM plans") as cursor:
             async for row in cursor:
                 plans.append(dict(row))
         return plans
+    
+    async def get_plan_by_id(self, plan_id: int) -> Optional[Dict[str, Any]]:
+        async with self.db.execute("SELECT * FROM plans WHERE id = ?", (plan_id,)) as cursor:
+            row = await cursor.fetchone()
+            return dict(row) if row else None
     
     async def add_plan(self, name: str, max_compressions: int, max_videos: int) -> bool:
         try:
