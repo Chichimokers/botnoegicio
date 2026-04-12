@@ -7,8 +7,6 @@ import tempfile
 import subprocess
 import zipfile
 import asyncio
-import threading
-import time
 from pathlib import Path
 from typing import Optional, Tuple
 from config import get_user_data_dir, MAX_FILE_SIZE_MB, MAX_VIDEO_SIZE_MB, VIDEO_QUALITIES
@@ -87,6 +85,9 @@ class FileService:
     
     async def convert_video(self, filepath: str, quality: str, user_id: int, progress_callback=None) -> Tuple[bool, str, int]:
         try:
+            from ffmpeg_progress_yield import FfmpegProgress
+            import threading
+            
             path = Path(filepath)
             if not path.exists():
                 return False, "Archivo de video no encontrado", 0
@@ -105,8 +106,6 @@ class FileService:
             crf = quality_settings["crf"]
             audio_bitrate = quality_settings["audio_bitrate"]
             
-            duration = await self._get_duration_async(str(path))
-            
             cmd = [
                 "ffmpeg", "-y",
                 "-i", str(path),
@@ -120,55 +119,48 @@ class FileService:
                 str(new_filepath)
             ]
             
-            start_time = time.time()
+            progress_queue = asyncio.Queue()
             done_event = threading.Event()
             
-            def ffmpeg_thread():
-                proc = subprocess.Popen(
-                    cmd,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.DEVNULL
-                )
-                proc.wait()
-                done_event.set()
-                return proc.returncode
-            
-            loop = asyncio.get_event_loop()
-            ffmpeg_task = loop.run_in_executor(None, ffmpeg_thread)
-            
-            last_pct = 0
-            while not done_event.is_set():
-                await asyncio.sleep(2)
-                elapsed = time.time() - start_time
-                if duration > 0:
-                    pct = min(99, int((elapsed / duration) * 100))
-                    if pct > last_pct and pct % 5 == 0:
-                        if progress_callback:
-                            try:
-                                await progress_callback(pct)
-                            except:
-                                pass
-                        last_pct = pct
-            
-            if progress_callback:
+            def run_ffmpeg():
                 try:
-                    await progress_callback(100)
-                except:
-                    pass
+                    with FfmpegProgress(cmd) as ff:
+                        for progress in ff.run_command_with_progress():
+                            progress_queue.put_nowait(int(progress))
+                    progress_queue.put_nowait(-1)
+                except Exception:
+                    progress_queue.put_nowait(-2)
+                finally:
+                    done_event.set()
             
-            returncode = await ffmpeg_task
+            thread = threading.Thread(target=run_ffmpeg)
+            thread.start()
             
-            if returncode != 0:
-                return False, f"Error en conversión", 0
+            while not done_event.is_set():
+                try:
+                    progress = await asyncio.wait_for(progress_queue.get(), timeout=2)
+                    if progress == -1:
+                        break
+                    if progress == -2:
+                        break
+                    if progress_callback and progress > 0:
+                        try:
+                            await progress_callback(progress)
+                        except:
+                            pass
+                except asyncio.TimeoutError:
+                    continue
+            
+            thread.join()
             
             if new_filepath.exists():
                 new_size = new_filepath.stat().st_size
                 path.unlink()
                 return True, str(new_filepath), new_size
-            return False, "No se creó", 0
+            return False, "No se creó el archivo", 0
             
-        except subprocess.TimeoutExpired:
-            return False, "Tiempo excedido", 0
+        except asyncio.CancelledError:
+            return False, "Conversión cancelada", 0
         except Exception as e:
             return False, f"Error: {str(e)}", 0
     
