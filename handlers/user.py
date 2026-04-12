@@ -148,8 +148,8 @@ async def show_files(query, db_user):
         text += f"   {format_bytes(f['size_bytes'])} | ⏱ {days}d\n"
         
         keyboard.append([
-            InlineKeyboardButton(f"📤", callback_data=f"user_upload_{f['id']}"),
-            InlineKeyboardButton(f"🗑️", callback_data=f"user_del_{f['id']}")
+            InlineKeyboardButton(f"{icon} {f['filename'][:20]}", callback_data=f"view_{f['id']}"),
+            InlineKeyboardButton(f"🗑️", callback_data=f"del_{f['id']}")
         ])
     
     if len(files) > 10:
@@ -175,13 +175,26 @@ async def handle_user_upload(query, db_user, file_id):
     file_service = FileService(query._client)
     
     await query.edit_message_text(f"📤 Subiendo {file_info['filename']}...")
-    
-    async def up_progress(pct):
-        try:
-            bar = "█" * (pct // 5) + "░" * (20 - pct // 5)
-            await query.edit_message_text(f"📤 Subiendo...\n[{bar}] {pct}%")
-        except:
-            pass
+
+# Progress tracking to avoid duplicate messages
+_progress_cache = {}
+
+async def safe_progress(pct, chat_id):
+    import hashlib
+    key = f"{chat_id}"
+    bar = "█" * (pct // 5) + "░" * (20 - pct // 5)
+    text = f"📤 Subiendo...\n[{bar}] {pct}%"
+    text_hash = hashlib.md5(text.encode()).hexdigest()
+    if _progress_cache.get(key) == text_hash:
+        return
+    _progress_cache[key] = text_hash
+    try:
+        await query.edit_message_text(text)
+    except:
+        pass
+
+async def up_progress(pct):
+    await safe_progress(pct, query.message.chat.id)
     
     success, msg = await file_service.send_file_to_chat(
         query.from_user.id,
