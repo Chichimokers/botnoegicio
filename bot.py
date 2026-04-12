@@ -5,6 +5,7 @@ Basado en documentación oficial de Pyrogram
 """
 import logging
 import asyncio
+from pathlib import Path
 from pyrogram import Client, filters
 from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
@@ -225,6 +226,8 @@ async def callback_handler(client, callback):
         await show_help(client, callback)
     elif data == "action_upload":
         await show_upload_help(client, callback)
+    elif data.startswith("upload_"):
+        await handle_upload_to_chat(client, callback, db_user, data)
     elif data == "action_admin":
         await callback.message.edit("⚙️ Panel de Administración\n\nSelecciona una opción:", reply_markup=get_admin_menu_keyboard())
     elif data.startswith("compress_"):
@@ -407,19 +410,39 @@ async def handle_file_action(client, callback, db_user, data):
 
 async def handle_video_quality(client, callback, db_user, data):
     parts = data.split("_", 2)
-    if len(parts) >= 3:
+    if len(parts) >= 4:
         quality = parts[1]
-        filename = parts[2]
+        file_id = int(parts[2])
+        filename = parts[3]
+        
         await callback.message.edit(f"⏳ Convirtiendo {filename} a {quality}...")
-        await callback.answer("🎬 Conversión iniciada", show_alert=True)
         
         from services.file_service import FileService
         file_service = FileService(client)
         
-        file_info = await db.get_file_by_name(db_user["id"], filename)
-        if file_info:
-            await db.add_job(db_user["id"], "video_conversion", filename, "pending")
-            await callback.message.edit(f"✅ Conversión a {quality} iniciada!\n📁 {filename}")
+        file_info = await db.get_file_by_id(file_id)
+        if not file_info:
+            await callback.message.edit("❌ Archivo no encontrado")
+            return
+        
+        success, new_filepath, new_size = await file_service.convert_video(
+            file_info["filepath"], quality, db_user["id"]
+        )
+        
+        if success:
+            await db.update_file_path(file_id, new_filepath, new_size)
+            
+            new_filename = Path(new_filepath).name
+            keyboard = [
+                [InlineKeyboardButton("📤 Subir al chat", callback_data=f"upload_{file_id}")],
+                [InlineKeyboardButton("◀️ Volver", callback_data="back_main")]
+            ]
+            await callback.message.edit(
+                f"✅ Video convertido a {quality}!\n📁 {new_filename}\n{format_bytes(new_size)}",
+                reply_markup=InlineKeyboardMarkup(keyboard)
+            )
+        else:
+            await callback.message.edit(f"❌ Error: {new_filepath}")
     else:
         await callback.answer("Datos inválidos", show_alert=True)
 
@@ -466,9 +489,50 @@ async def handle_compress_file(client, callback, db_user, data):
         return
     
     await callback.message.edit(f"⏳ Comprimiendo {file_info['filename']}...")
-    await db.add_job(db_user["id"], "compression", file_info["filename"], "pending")
-    await callback.message.edit(f"✅ Archivo en cola de compresión!\n📁 {file_info['filename']}")
-    await callback.answer("📦 Compresión iniciada", show_alert=True)
+    
+    from services.file_service import FileService
+    file_service = FileService(client)
+    
+    success, new_filepath, new_size = await file_service.compress_file(file_info["filepath"], db_user["id"])
+    
+    if success:
+        await db.update_file_path(file_info["id"], new_filepath, new_size)
+        
+        keyboard = [
+            [InlineKeyboardButton("📤 Subir al chat", callback_data=f"upload_{file_info['id']}")],
+            [InlineKeyboardButton("◀️ Volver", callback_data="back_main")]
+        ]
+        await callback.message.edit(
+            f"✅ Archivo comprimido!\n📁 {file_info['filename']}.zip\n{format_bytes(new_size)}",
+            reply_markup=InlineKeyboardMarkup(keyboard)
+        )
+    else:
+        await callback.message.edit(f"❌ Error: {new_filepath}")
+
+async def handle_upload_to_chat(client, callback, db_user, data):
+    file_id = int(data.replace("upload_", ""))
+    
+    file_info = await db.get_file_by_id(file_id)
+    if not file_info:
+        await callback.answer("Archivo no encontrado", show_alert=True)
+        return
+    
+    await callback.message.edit(f"⏳ Enviando {file_info['filename']}...")
+    
+    from services.file_service import FileService
+    file_service = FileService(client)
+    
+    success, msg = await file_service.send_file_to_chat(
+        callback.from_user.id,
+        file_info["filepath"],
+        file_info["filename"]
+    )
+    
+    if success:
+        await callback.message.edit(f"✅ Archivo enviado!\n📁 {file_info['filename']}")
+        await callback.answer("📤 Archivo enviado al chat", show_alert=True)
+    else:
+        await callback.message.edit(f"❌ Error al enviar: {msg}")
 
 async def handle_convert_file(client, callback, db_user, data):
     file_id = data.replace("convert_", "")
@@ -479,8 +543,8 @@ async def handle_convert_file(client, callback, db_user, data):
         return
     
     keyboard = [
-        [InlineKeyboardButton("📺 480p", callback_data=f"vid_480p_{file_info['filename']}")],
-        [InlineKeyboardButton("📺 720p", callback_data=f"vid_720p_{file_info['filename']}")],
+        [InlineKeyboardButton("📺 480p", callback_data=f"vid_480p_{file_info['id']}_{file_info['filename']}")],
+        [InlineKeyboardButton("📺 720p", callback_data=f"vid_720p_{file_info['id']}_{file_info['filename']}")],
         [InlineKeyboardButton("◀️ Volver", callback_data="action_convert")]
     ]
     await callback.message.edit(
@@ -491,11 +555,12 @@ async def handle_convert_file(client, callback, db_user, data):
 async def admin_adduser(client, callback):
     await callback.message.edit(
         "➕ Agregar Usuario\n\n"
-        "Usa el comando:\n"
-        "`/adduser alias`\n\n"
-        "Ejemplo: /adduser juan",
-        parse_mode="Markdown",
-        reply_markup=get_back_admin_keyboard()
+        "Escribe el alias del nuevo usuario (sin @):\n\n"
+        "Luego presiona el botón de confirmar.",
+        reply_markup=InlineKeyboardMarkup([
+            [InlineKeyboardButton("✅ Confirmar - Escribe el alias", callback_data="confirm_adduser")],
+            [InlineKeyboardButton("◀️ Volver", callback_data="back_admin")]
+        ])
     )
 
 async def admin_removeuser(client, callback):
