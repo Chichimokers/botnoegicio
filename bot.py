@@ -1,6 +1,5 @@
 """
 Bot de Telegram - Gestión de Archivos
-
 Entry point principal del bot
 """
 import logging
@@ -34,22 +33,7 @@ from handlers.admin import (
 )
 from handlers.user import (
     start_command,
-    menu_files,
-    menu_usage,
-    menu_compress,
-    menu_convert,
-    menu_jobs,
-    menu_help,
-    menu_main_callback,
-    files_command,
-    usage_command,
-    compress_command,
-    convert_command,
-    delete_command,
-    download_command,
-    myjobs_command
-)
-from handlers.files import (
+    callback_handler,
     handle_document,
     handle_video,
     handle_photo
@@ -68,11 +52,9 @@ async def post_init(application: Application):
     
     if ADMIN_ID:
         await db.add_admin(ADMIN_ID, "admin")
-        
-        existing_user = await db.get_user_by_telegram_id(ADMIN_ID)
-        if not existing_user:
+        existing = await db.get_user_by_telegram_id(ADMIN_ID)
+        if not existing:
             await db.add_user(ADMIN_ID, "admin", "admin")
-            logger.info(f"Admin agregado a users: {ADMIN_ID}")
         logger.info(f"Admin configurado: {ADMIN_ID}")
     
     logger.info("Iniciando workers de cola...")
@@ -88,20 +70,16 @@ async def post_init(application: Application):
 async def post_shutdown(application: Application):
     logger.info("Deteniendo workers...")
     await queue_manager.stop()
-    
     logger.info("Cerrando base de datos...")
     await db.close()
-    
     logger.info("Bot detenido.")
 
 def main():
     if not BOT_TOKEN:
-        logger.error("BOT_TOKEN no está configurado en el archivo .env")
-        logger.error("Crea un archivo .env con tu token de Telegram Bot")
+        logger.error("BOT_TOKEN no está configurado en .env")
         sys.exit(1)
     
     logger.info(f"Iniciando bot... python-telegram-bot {TG_VER}")
-    
     ensure_directories()
     
     application = (
@@ -113,8 +91,8 @@ def main():
     )
     
     application.add_handler(CommandHandler("start", start_command))
-    
     application.add_handler(CommandHandler("admin", admin_command))
+    
     application.add_handler(CommandHandler("adduser", adduser_command))
     application.add_handler(CommandHandler("removeuser", removeuser_command))
     application.add_handler(CommandHandler("listusers", listusers_command))
@@ -126,31 +104,14 @@ def main():
     application.add_handler(CommandHandler("deleteplan", deleteplan_command))
     application.add_handler(CommandHandler("userinfo", userinfo_command))
     
-    application.add_handler(CommandHandler("files", files_command))
-    application.add_handler(CommandHandler("usage", usage_command))
-    application.add_handler(CommandHandler("compress", compress_command))
-    application.add_handler(CommandHandler("convert", convert_command))
-    application.add_handler(CommandHandler("delete", delete_command))
-    application.add_handler(CommandHandler("download", download_command))
-    application.add_handler(CommandHandler("myjobs", myjobs_command))
+    application.add_handler(CallbackQueryHandler(callback_handler))
     
     application.add_handler(MessageHandler(filters.Document.ALL, handle_document))
     application.add_handler(MessageHandler(filters.VIDEO, handle_video))
     application.add_handler(MessageHandler(filters.PHOTO, handle_photo))
     
-    application.add_handler(CallbackQueryHandler(menu_main_callback, pattern="menu_main"))
-    application.add_handler(CallbackQueryHandler(menu_files, pattern="menu_files"))
-    application.add_handler(CallbackQueryHandler(menu_usage, pattern="menu_usage"))
-    application.add_handler(CallbackQueryHandler(menu_compress, pattern="menu_compress"))
-    application.add_handler(CallbackQueryHandler(menu_convert, pattern="menu_convert"))
-    application.add_handler(CallbackQueryHandler(menu_jobs, pattern="menu_jobs"))
-    application.add_handler(CallbackQueryHandler(menu_help, pattern="menu_help"))
-    
-    application.add_handler(CallbackQueryHandler(admin_callback))
-    
     logger.info("Handlers registrados. Ejecutando bot...")
-    
-    application.run_polling(allowed_updates=None)
+    application.run_polling()
 
 if __name__ == "__main__":
     main()
