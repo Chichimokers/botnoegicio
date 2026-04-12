@@ -120,7 +120,8 @@ async def show_main_menu(query, db_user):
     stats = await db.get_user_stats(db_user["id"])
     files = await db.get_user_files(db_user["id"])
     text = get_user_text(db_user, stats, files)
-    await query.edit_message_text(text, reply_markup=get_main_menu_keyboard())
+    is_admin = db_user.get("telegram_id") == ADMIN_ID or db_user.get("alias", "").lower() == "admin"
+    await query.edit_message_text(text, reply_markup=get_main_menu_keyboard(is_admin))
 
 async def show_files(query, db_user):
     files = await db.get_user_files(db_user["id"])
