@@ -464,6 +464,21 @@ async def handle_video_quality(client, callback, db_user, data):
     else:
         await callback.answer("Datos inválidos", show_alert=True)
 
+last_edit_time = {}
+
+async def safe_edit_message(callback, text, min_interval=3):
+    import asyncio
+    chat_id = callback.message.chat.id
+    now = asyncio.get_event_loop().time()
+    last = last_edit_time.get(chat_id, 0)
+    if now - last < min_interval:
+        await asyncio.sleep(min_interval - (now - last))
+    last_edit_time[chat_id] = asyncio.get_event_loop().time()
+    try:
+        await callback.message.edit(text)
+    except:
+        pass
+
 async def run_conversion_background(client, callback, file_id, original_path, quality, user_id):
     import asyncio
     await asyncio.sleep(1)
@@ -480,7 +495,8 @@ async def run_conversion_background(client, callback, file_id, original_path, qu
         
         async def progress(percent):
             try:
-                await callback.message.edit(f"⏳ Convirtiendo {filename} a {quality}...\n📊 Progreso: {percent}%")
+                bar = "█" * (percent // 5) + "░" * (20 - percent // 5)
+                await safe_edit_message(callback, f"🎬 Convirtiendo {filename} a {quality}...\n[{bar}] {percent}%")
             except:
                 pass
         
@@ -585,15 +601,23 @@ async def handle_upload_to_chat(client, callback, db_user, data):
         await callback.answer("Archivo no encontrado", show_alert=True)
         return
     
-    await callback.message.edit(f"⏳ Enviando {file_info['filename']}...")
-    
     from services.file_service import FileService
     file_service = FileService(client)
+    
+    async def up_progress(pct):
+        try:
+            bar = "█" * (pct // 5) + "░" * (20 - pct // 5)
+            await callback.message.edit(f"📤 Subiendo...\n[{bar}] {pct}%")
+        except:
+            pass
+    
+    await callback.message.edit(f"📤 Subiendo {file_info['filename']}...")
     
     success, msg = await file_service.send_file_to_chat(
         callback.from_user.id,
         file_info["filepath"],
-        file_info["filename"]
+        file_info["filename"],
+        up_progress
     )
     
     if success:

@@ -15,10 +15,19 @@ class FileService:
     def __init__(self, client):
         self.client = client
     
-    async def save_file(self, file, telegram_id: int) -> Tuple[bool, str, int]:
+    async def save_file(self, file, telegram_id: int, progress_callback=None) -> Tuple[bool, str, int]:
         user_dir = get_user_data_dir(telegram_id)
         filename = sanitize_filename(file.file_name or f"file_{file.file_id}")
         filepath = user_dir / filename
+        
+        last_update = [0]
+        
+        async def progress_hook(current, total):
+            if progress_callback and total > 0:
+                pct = int(current * 100 / total)
+                if pct - last_update[0] >= 5:
+                    last_update[0] = pct
+                    await progress_callback(pct)
         
         try:
             temp_dir = Path(tempfile.gettempdir())
@@ -26,7 +35,8 @@ class FileService:
             
             downloaded_path = await self.client.download_media(
                 file,
-                file_name=str(temp_path)
+                file_name=str(temp_path),
+                progress=progress_hook
             )
             
             if downloaded_path and Path(downloaded_path).exists():
@@ -109,6 +119,7 @@ class FileService:
             
             proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
             
+            import asyncio
             last_pct = 0
             while True:
                 line = proc.stdout.readline()
@@ -120,7 +131,7 @@ class FileService:
                         secs = ms // 1000000
                         pct = int((secs / duration) * 100) if duration > 0 else 0
                         if progress_callback and pct > last_pct and pct % 5 == 0:
-                            progress_callback(pct)
+                            asyncio.create_task(progress_callback(pct))
                             last_pct = pct
                     except:
                         pass
@@ -164,7 +175,7 @@ class FileService:
         except Exception:
             return False
     
-    async def send_file_to_chat(self, chat_id: int, filepath: str, caption: str = None):
+    async def send_file_to_chat(self, chat_id: int, filepath: str, caption: str = None, progress_callback=None):
         try:
             path = Path(filepath)
             if not path.exists():
@@ -174,17 +185,28 @@ class FileService:
             if file_size > 2000 * 1024 * 1024:
                 return False, "Archivo demasiado grande para enviar"
             
+            last_update = [0]
+            
+            async def up_progress(current, total):
+                if progress_callback and total > 0:
+                    pct = int(current * 100 / total)
+                    if pct - last_update[0] >= 5:
+                        last_update[0] = pct
+                        await progress_callback(pct)
+            
             if path.suffix.lower() in ['.mp4', '.avi', '.mov', '.mkv', '.webm']:
                 await self.client.send_video(
                     chat_id=chat_id,
                     video=str(path),
-                    caption=caption
+                    caption=caption,
+                    progress=up_progress
                 )
             else:
                 await self.client.send_document(
                     chat_id=chat_id,
                     document=str(path),
-                    caption=caption
+                    caption=caption,
+                    progress=up_progress
                 )
             return True, "Enviado"
         except Exception as e:
