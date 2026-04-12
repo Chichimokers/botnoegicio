@@ -495,14 +495,18 @@ async def run_conversion_background(client, callback, file_id, original_path, qu
         
         async def progress(percent):
             try:
+                print(f"DEBUG: progress callback called with {percent}%")
                 bar = "█" * (percent // 5) + "░" * (20 - percent // 5)
-                await safe_edit_message(callback, f"🎬 Convirtiendo {filename} a {quality}...\n[{bar}] {percent}%")
-            except:
+                await callback.message.edit(f"🎬 Convirtiendo {filename} a {quality}...\n[{bar}] {percent}%")
+            except Exception as e:
+                print(f"DEBUG: progress error: {e}")
                 pass
         
+        print(f"DEBUG: starting conversion for {filename}")
         success, new_filepath, new_size = await file_service.convert_video(
             original_path, quality, user_id, progress
         )
+        print(f"DEBUG: conversion done, success={success}")
         
         if success:
             await db.update_file_path(file_id, new_filepath, new_size)
