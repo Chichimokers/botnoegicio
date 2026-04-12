@@ -13,6 +13,7 @@ DB_PATH = BASE_DIR / "bot.db"
 
 BOT_TOKEN = os.getenv("BOT_TOKEN", "")
 ADMIN_ID = int(os.getenv("ADMIN_ID", "0"))
+BOT_API_SERVER_URL = os.getenv("BOT_API_SERVER_URL", None)
 
 MAX_FILE_SIZE_MB = 100
 MAX_VIDEO_SIZE_MB = 2000
