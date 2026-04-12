@@ -10,7 +10,8 @@ from telegram.ext import (
     CommandHandler,
     CallbackQueryHandler,
     MessageHandler,
-    filters
+    filters,
+    ConversationHandler
 )
 
 from config import BOT_TOKEN, ADMIN_ID, ensure_directories
@@ -20,16 +21,9 @@ from scheduler.tasks import start_scheduler, cleanup_on_startup
 from handlers.admin import (
     admin_command,
     admin_callback,
-    adduser_command,
-    removeuser_command,
-    listusers_command,
-    setstorage_command,
-    assignplan_command,
-    plans_command,
-    addplan_command,
-    editplan_command,
-    deleteplan_command,
-    userinfo_command
+    handle_text_input,
+    WAITING_ALIAS, WAITING_PLAN, WAITING_USER, WAITING_STORAGE,
+    WAITING_COMPRESSIONS, WAITING_VIDEOS
 )
 from handlers.user import (
     start_command,
@@ -91,22 +85,22 @@ def main():
         .build()
     )
     
+    conv_handler = ConversationHandler(
+        entry_points=[CommandHandler("admin", admin_command)],
+        states={
+            WAITING_ALIAS: [MessageHandler(filters.TEXT & ~filters.COMMAND, handle_text_input)],
+            WAITING_COMPRESSIONS: [MessageHandler(filters.TEXT & ~filters.COMMAND, handle_text_input)],
+            WAITING_VIDEOS: [MessageHandler(filters.TEXT & ~filters.COMMAND, handle_text_input)],
+        },
+        fallbacks=[]
+    )
+    
     application.add_handler(CommandHandler("start", start_command))
     application.add_handler(CommandHandler("registrar", registrar_command))
-    application.add_handler(CommandHandler("admin", admin_command))
-    
-    application.add_handler(CommandHandler("adduser", adduser_command))
-    application.add_handler(CommandHandler("removeuser", removeuser_command))
-    application.add_handler(CommandHandler("listusers", listusers_command))
-    application.add_handler(CommandHandler("setstorage", setstorage_command))
-    application.add_handler(CommandHandler("assignplan", assignplan_command))
-    application.add_handler(CommandHandler("plans", plans_command))
-    application.add_handler(CommandHandler("addplan", addplan_command))
-    application.add_handler(CommandHandler("editplan", editplan_command))
-    application.add_handler(CommandHandler("deleteplan", deleteplan_command))
-    application.add_handler(CommandHandler("userinfo", userinfo_command))
+    application.add_handler(conv_handler)
     
     application.add_handler(CallbackQueryHandler(callback_handler))
+    application.add_handler(CallbackQueryHandler(admin_callback))
     
     application.add_handler(MessageHandler(filters.Document.ALL, handle_document))
     application.add_handler(MessageHandler(filters.VIDEO, handle_video))
