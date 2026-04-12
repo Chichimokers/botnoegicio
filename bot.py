@@ -6,6 +6,10 @@ import logging
 import asyncio
 from pyrogram import Client, filters
 
+# Filtros personalizados para comandos
+def command_filter(commands):
+    return filters.text & filters.command(commands)
+
 from config import BOT_TOKEN, ADMIN_ID, ensure_directories, API_ID, API_HASH
 from database import db
 from services.queue_manager import queue_manager
@@ -34,8 +38,26 @@ app = Client(
     bot_token=BOT_TOKEN,
     api_id=API_ID,
     api_hash=API_HASH,
-    in_memory=True
+    in_memory=True,
+    workdir="."
 )
+
+# Handler de debug para TODOS los mensajes
+@app.on_message()
+async def debug_all_messages(client, message):
+    print(f"📥 MENSAJE: from={message.from_user.id} @{message.from_user.username} text={message.text}")
+    
+    if message.text and message.text.startswith("/"):
+        if message.text == "/start":
+            await start_command(client, message)
+        elif message.text == "/admin":
+            await admin_command(client, message)
+        elif message.text == "/registrar":
+            await registrar_command(client, message)
+        else:
+            print(f"⚠️ Comando desconocido: {message.text}")
+    elif message.text:
+        await message.reply("🤖 Bot operativo. Usa /start para comenzar.")
 
 async def post_start():
     pass  # Ya no necesario, se ejecuta en main()
@@ -128,7 +150,21 @@ async def registrar_command(client, message):
         return
     await message.reply("✅ Ya estás registrado!")
 
-@app.on_message(filters.document)
+# Handlers de medios - solo para when message has specific types
+@app.on_message(filters.document | filters.video | filters.photo)
+async def handle_media(client, message):
+    try:
+        if message.document:
+            await handle_document(client, message)
+        elif message.video:
+            await handle_video(client, message)
+        elif message.photo:
+            await handle_photo(client, message)
+    except Exception as e:
+        print(f"❌ Error en handle_media: {e}")
+        import traceback
+        traceback.print_exc()
+
 async def handle_document(client, message):
     db_user = await check_user(client, message)
     if not db_user:
@@ -148,7 +184,6 @@ async def handle_document(client, message):
     else:
         await message.reply(f"❌ Error: {filepath}")
 
-@app.on_message(filters.video)
 async def handle_video(client, message):
     db_user = await check_user(client, message)
     if not db_user:
@@ -174,7 +209,6 @@ async def handle_video(client, message):
     else:
         await message.reply(f"❌ Error: {filepath}")
 
-@app.on_message(filters.photo)
 async def handle_photo(client, message):
     db_user = await check_user(client, message)
     if not db_user:
