@@ -4,9 +4,11 @@ Servicio de gestión de archivos con Pyrogram
 import os
 import shutil
 import tempfile
+import subprocess
+import zipfile
 from pathlib import Path
 from typing import Optional, Tuple
-from config import get_user_data_dir, MAX_FILE_SIZE_MB, MAX_VIDEO_SIZE_MB
+from config import get_user_data_dir, MAX_FILE_SIZE_MB, MAX_VIDEO_SIZE_MB, VIDEO_QUALITIES
 from utils.helpers import format_bytes, is_video_file, sanitize_filename
 
 class FileService:
@@ -49,6 +51,122 @@ class FileService:
                 filepath.unlink()
             return False, f"Error: {str(e)}", 0
     
+    async def compress_file(self, filepath: str, user_id: int) -> Tuple[bool, str, int]:
+        try:
+            path = Path(filepath)
+            if not path.exists():
+                return False, "Archivo no encontrado", 0
+            
+            user_dir = path.parent
+            zip_filename = path.stem + ".zip"
+            zip_filepath = user_dir / zip_filename
+            
+            with zipfile.ZipFile(zip_filepath, 'w', zipfile.ZIP_DEFLATED) as zipf:
+                zipf.write(path, path.name)
+            
+            new_size = zip_filepath.stat().st_size
+            
+            path.unlink()
+            
+            return True, str(zip_filepath), new_size
+        except Exception as e:
+            return False, f"Error al comprimir: {str(e)}", 0
+    
+    async def convert_video(self, filepath: str, quality: str, user_id: int) -> Tuple[bool, str, int]:
+        try:
+            path = Path(filepath)
+            if not path.exists():
+                return False, "Archivo de video no encontrado", 0
+            
+            if quality not in VIDEO_QUALITIES:
+                return False, f"Calidad no válida: {quality}", 0
+            
+            quality_settings = VIDEO_QUALITIES[quality]
+            
+            user_dir = path.parent
+            new_filename = path.stem + f"_{quality}.mp4"
+            new_filepath = user_dir / new_filename
+            
+            width = quality_settings["width"]
+            height = quality_settings["height"]
+            crf = quality_settings["crf"]
+            audio_bitrate = quality_settings["audio_bitrate"]
+            
+            cmd = [
+                "ffmpeg", "-y",
+                "-i", str(path),
+                "-vf", f"scale={width}:{height}",
+                "-c:v", "libx264",
+                "-crf", str(crf),
+                "-c:a", "aac",
+                "-b:a", audio_bitrate,
+                "-preset", "fast",
+                str(new_filepath)
+            ]
+            
+            result = subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                timeout=600
+            )
+            
+            if result.returncode != 0:
+                return False, f"Error en conversión: {result.stderr[:200]}", 0
+            
+            if new_filepath.exists():
+                original_size = path.stat().st_size
+                new_size = new_filepath.stat().st_size
+                
+                path.unlink()
+                
+                return True, str(new_filepath), new_size
+            else:
+                return False, "El archivo convertido no se creó", 0
+                
+        except subprocess.TimeoutExpired:
+            return False, "Tiempo de conversión excedido", 0
+        except Exception as e:
+            return False, f"Error al convertir: {str(e)}", 0
+    
+    async def replace_file(self, original_path: str, new_path: str) -> bool:
+        try:
+            orig = Path(original_path)
+            new = Path(new_path)
+            
+            if new.exists():
+                new.replace(orig)
+                return True
+            return False
+        except Exception:
+            return False
+    
+    async def send_file_to_chat(self, chat_id: int, filepath: str, caption: str = None):
+        try:
+            path = Path(filepath)
+            if not path.exists():
+                return False, "Archivo no encontrado"
+            
+            file_size = path.stat().st_size
+            if file_size > 2000 * 1024 * 1024:
+                return False, "Archivo demasiado grande para enviar"
+            
+            if path.suffix.lower() in ['.mp4', '.avi', '.mov', '.mkv', '.webm']:
+                await self.client.send_video(
+                    chat_id=chat_id,
+                    video=str(path),
+                    caption=caption
+                )
+            else:
+                await self.client.send_document(
+                    chat_id=chat_id,
+                    document=str(path),
+                    caption=caption
+                )
+            return True, "Enviado"
+        except Exception as e:
+            return False, str(e)
+    
     async def delete_file(self, filepath: str) -> bool:
         try:
             path = Path(filepath)
@@ -69,34 +187,10 @@ class FileService:
         return total
     
     async def send_file(self, chat_id: int, filepath: str, caption: str = None):
-        try:
-            path = Path(filepath)
-            if not path.exists():
-                return False, "Archivo no encontrado"
-            
-            await self.client.send_document(
-                chat_id=chat_id,
-                document=str(path),
-                caption=caption
-            )
-            return True, "Enviado"
-        except Exception as e:
-            return False, str(e)
+        return await self.send_file_to_chat(chat_id, filepath, caption)
     
     async def send_video(self, chat_id: int, filepath: str, caption: str = None):
-        try:
-            path = Path(filepath)
-            if not path.exists():
-                return False, "Video no encontrado"
-            
-            await self.client.send_video(
-                chat_id=chat_id,
-                video=str(path),
-                caption=caption
-            )
-            return True, "Enviado"
-        except Exception as e:
-            return False, str(e)
+        return await self.send_file_to_chat(chat_id, filepath, caption)
     
     def cleanup_user_dir(self, telegram_id: int):
         user_dir = get_user_data_dir(telegram_id)

@@ -321,6 +321,13 @@ class Database:
             row = await cursor.fetchone()
             return dict(row) if row else None
     
+    async def update_file_path(self, file_id: int, new_filepath: str, new_size: int):
+        await self.db.execute(
+            "UPDATE files SET filepath = ?, size_bytes = ? WHERE id = ?",
+            (new_filepath, new_size, file_id)
+        )
+        await self.db.commit()
+    
     async def delete_file(self, file_id: int) -> Optional[Dict[str, Any]]:
         async with self.db.execute("SELECT * FROM files WHERE id = ?", (file_id,)) as cursor:
             row = await cursor.fetchone()
