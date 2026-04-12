@@ -316,6 +316,11 @@ class Database:
             row = await cursor.fetchone()
             return dict(row) if row else None
     
+    async def get_file_by_id(self, file_id: int) -> Optional[Dict[str, Any]]:
+        async with self.db.execute("SELECT * FROM files WHERE id = ?", (file_id,)) as cursor:
+            row = await cursor.fetchone()
+            return dict(row) if row else None
+    
     async def delete_file(self, file_id: int) -> Optional[Dict[str, Any]]:
         async with self.db.execute("SELECT * FROM files WHERE id = ?", (file_id,)) as cursor:
             row = await cursor.fetchone()

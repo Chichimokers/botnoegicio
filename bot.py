@@ -6,6 +6,7 @@ Basado en documentación oficial de Pyrogram
 import logging
 import asyncio
 from pyrogram import Client, filters
+from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from config import BOT_TOKEN, ADMIN_ID, ensure_directories, API_ID, API_HASH
 from database import db
@@ -215,9 +216,9 @@ async def callback_handler(client, callback):
     elif data == "action_usage":
         await show_usage(client, callback, db_user)
     elif data == "action_compress":
-        await show_compress_help(client, callback, db_user)
+        await show_files_for_compress(client, callback, db_user)
     elif data == "action_convert":
-        await show_convert_help(client, callback, db_user)
+        await show_files_for_convert(client, callback, db_user)
     elif data == "action_jobs":
         await show_jobs(client, callback, db_user)
     elif data == "action_help":
@@ -226,10 +227,14 @@ async def callback_handler(client, callback):
         await show_upload_help(client, callback)
     elif data == "action_admin":
         await callback.message.edit("⚙️ Panel de Administración\n\nSelecciona una opción:", reply_markup=get_admin_menu_keyboard())
-    elif data.startswith("file_"):
-        await handle_file_action(client, callback, db_user, data)
+    elif data.startswith("compress_"):
+        await handle_compress_file(client, callback, db_user, data)
+    elif data.startswith("convert_"):
+        await handle_convert_file(client, callback, db_user, data)
     elif data.startswith("vid_"):
         await handle_video_quality(client, callback, db_user, data)
+    elif data.startswith("file_"):
+        await handle_file_action(client, callback, db_user, data)
     elif data == "back_admin":
         await callback.message.edit("⚙️ Panel de Administración\n\nSelecciona una opción:", reply_markup=get_admin_menu_keyboard())
     elif data == "admin_users":
@@ -240,6 +245,24 @@ async def callback_handler(client, callback):
         await show_stats(client, callback)
     elif data == "admin_listusers":
         await show_all_users(client, callback)
+    elif data == "admin_adduser":
+        await admin_adduser(client, callback)
+    elif data == "admin_removeuser":
+        await admin_removeuser(client, callback)
+    elif data == "admin_setstorage":
+        await admin_setstorage(client, callback)
+    elif data == "admin_userinfo":
+        await admin_userinfo(client, callback)
+    elif data == "admin_viewplans":
+        await admin_viewplans(client, callback)
+    elif data == "admin_createplan":
+        await admin_createplan(client, callback)
+    elif data == "admin_editplan":
+        await admin_editplan(client, callback)
+    elif data == "admin_deleteplan":
+        await admin_deleteplan(client, callback)
+    elif data == "admin_assignplan":
+        await admin_assignplan(client, callback)
     else:
         await callback.answer("Función en desarrollo", show_alert=True)
 
@@ -387,10 +410,185 @@ async def handle_video_quality(client, callback, db_user, data):
     if len(parts) >= 3:
         quality = parts[1]
         filename = parts[2]
-        await callback.message.edit(f"⏳ Convirtiendo a {quality}...")
-        await callback.answer("Conversión iniciada", show_alert=True)
+        await callback.message.edit(f"⏳ Convirtiendo {filename} a {quality}...")
+        await callback.answer("🎬 Conversión iniciada", show_alert=True)
+        
+        from services.file_service import FileService
+        file_service = FileService(client)
+        
+        file_info = await db.get_file_by_name(db_user["id"], filename)
+        if file_info:
+            await db.add_job(db_user["id"], "video_conversion", filename, "pending")
+            await callback.message.edit(f"✅ Conversión a {quality} iniciada!\n📁 {filename}")
     else:
         await callback.answer("Datos inválidos", show_alert=True)
+
+async def show_files_for_compress(client, callback, db_user):
+    files = await db.get_user_files(db_user["id"])
+    compressible = [f for f in files if not f["is_video"]]
+    
+    if not compressible:
+        text = "📦 No hay archivos para comprimir.\n\nSube un archivo primero."
+        await callback.message.edit(text, reply_markup=get_back_main_keyboard())
+        return
+    
+    text = "📦 Selecciona un archivo para comprimir:\n\n"
+    keyboard = []
+    for f in compressible[:10]:
+        keyboard.append([InlineKeyboardButton(f"📄 {f['filename']}", callback_data=f"compress_{f['id']}")])
+    keyboard.append([InlineKeyboardButton("◀️ Volver", callback_data="back_main")])
+    
+    await callback.message.edit(text, reply_markup=InlineKeyboardMarkup(keyboard))
+
+async def show_files_for_convert(client, callback, db_user):
+    files = await db.get_user_files(db_user["id"])
+    videos = [f for f in files if f["is_video"]]
+    
+    if not videos:
+        text = "🎬 No hay videos para convertir.\n\nSube un video primero."
+        await callback.message.edit(text, reply_markup=get_back_main_keyboard())
+        return
+    
+    text = "🎬 Selecciona un video para convertir:\n\n"
+    keyboard = []
+    for v in videos[:10]:
+        keyboard.append([InlineKeyboardButton(f"🎬 {v['filename']}", callback_data=f"convert_{v['id']}")])
+    keyboard.append([InlineKeyboardButton("◀️ Volver", callback_data="back_main")])
+    
+    await callback.message.edit(text, reply_markup=InlineKeyboardMarkup(keyboard))
+
+async def handle_compress_file(client, callback, db_user, data):
+    file_id = data.replace("compress_", "")
+    
+    file_info = await db.get_file_by_id(int(file_id))
+    if not file_info:
+        await callback.answer("Archivo no encontrado", show_alert=True)
+        return
+    
+    await callback.message.edit(f"⏳ Comprimiendo {file_info['filename']}...")
+    await db.add_job(db_user["id"], "compression", file_info["filename"], "pending")
+    await callback.message.edit(f"✅ Archivo en cola de compresión!\n📁 {file_info['filename']}")
+    await callback.answer("📦 Compresión iniciada", show_alert=True)
+
+async def handle_convert_file(client, callback, db_user, data):
+    file_id = data.replace("convert_", "")
+    
+    file_info = await db.get_file_by_id(int(file_id))
+    if not file_info:
+        await callback.answer("Archivo no encontrado", show_alert=True)
+        return
+    
+    keyboard = [
+        [InlineKeyboardButton("📺 480p", callback_data=f"vid_480p_{file_info['filename']}")],
+        [InlineKeyboardButton("📺 720p", callback_data=f"vid_720p_{file_info['filename']}")],
+        [InlineKeyboardButton("◀️ Volver", callback_data="action_convert")]
+    ]
+    await callback.message.edit(
+        f"🎬 Selecciona la calidad para {file_info['filename']}:",
+        reply_markup=InlineKeyboardMarkup(keyboard)
+    )
+
+async def admin_adduser(client, callback):
+    await callback.message.edit(
+        "➕ Agregar Usuario\n\n"
+        "Usa el comando:\n"
+        "`/adduser alias`\n\n"
+        "Ejemplo: /adduser juan",
+        parse_mode="Markdown",
+        reply_markup=get_back_admin_keyboard()
+    )
+
+async def admin_removeuser(client, callback):
+    users = await db.get_all_users()
+    
+    if not users:
+        await callback.message.edit("👥 No hay usuarios.", reply_markup=get_back_admin_keyboard())
+        return
+    
+    text = "➖ Selecciona un usuario para eliminar:\n\n"
+    keyboard = []
+    for u in users:
+        status = "✅" if u["is_active"] else "❌"
+        keyboard.append([InlineKeyboardButton(f"{status} @{u['alias']}", callback_data=f"deluser_{u['id']}")])
+    keyboard.append([InlineKeyboardButton("◀️ Volver", callback_data="back_admin")])
+    
+    await callback.message.edit(text, reply_markup=InlineKeyboardMarkup(keyboard))
+
+async def admin_setstorage(client, callback):
+    await callback.message.edit(
+        "💾 Ajustar Storage\n\n"
+        "Usa el comando:\n"
+        "`/setstorage alias cantidad_mb`\n\n"
+        "Ejemplo: /setstorage juan 8192",
+        parse_mode="Markdown",
+        reply_markup=get_back_admin_keyboard()
+    )
+
+async def admin_userinfo(client, callback):
+    await callback.message.edit(
+        "👤 Info Usuario\n\n"
+        "Usa el comando:\n"
+        "`/userinfo alias`\n\n"
+        "Ejemplo: /userinfo juan",
+        parse_mode="Markdown",
+        reply_markup=get_back_admin_keyboard()
+    )
+
+async def admin_viewplans(client, callback):
+    plans = await db.get_all_plans()
+    
+    text = "📋 Planes disponibles:\n\n"
+    for p in plans:
+        comp = p["max_compressions_monthly"]
+        vid = p["max_video_conversions_monthly"]
+        comp_str = "∞" if comp == 0 else str(comp)
+        vid_str = "∞" if vid == 0 else str(vid)
+        default = " (Default)" if p["is_default"] else ""
+        text += f"• {p['name']}{default}\n   📦 {comp_str} comp | 🎬 {vid_str} vid\n\n"
+    
+    await callback.message.edit(text, reply_markup=get_back_admin_keyboard())
+
+async def admin_createplan(client, callback):
+    await callback.message.edit(
+        "➕ Crear Plan\n\n"
+        "Usa el comando:\n"
+        "`/addplan name comp video`\n\n"
+        "Ejemplo: /addplan Premium 100 50",
+        parse_mode="Markdown",
+        reply_markup=get_back_admin_keyboard()
+    )
+
+async def admin_editplan(client, callback):
+    plans = await db.get_all_plans()
+    
+    text = "✏️ Selecciona un plan para editar:\n\n"
+    keyboard = []
+    for p in plans:
+        keyboard.append([InlineKeyboardButton(p["name"], callback_data=f"editplan_{p['id']}")])
+    keyboard.append([InlineKeyboardButton("◀️ Volver", callback_data="back_admin")])
+    
+    await callback.message.edit(text, reply_markup=InlineKeyboardMarkup(keyboard))
+
+async def admin_deleteplan(client, callback):
+    plans = await db.get_all_plans()
+    
+    text = "🗑️ Selecciona un plan para eliminar:\n\n"
+    keyboard = []
+    for p in plans:
+        keyboard.append([InlineKeyboardButton(p["name"], callback_data=f"delplan_{p['id']}")])
+    keyboard.append([InlineKeyboardButton("◀️ Volver", callback_data="back_admin")])
+    
+    await callback.message.edit(text, reply_markup=InlineKeyboardMarkup(keyboard))
+
+async def admin_assignplan(client, callback):
+    await callback.message.edit(
+        "🎯 Asignar Plan\n\n"
+        "Usa el comando:\n"
+        "`/assignplan alias plan_name`\n\n"
+        "Ejemplo: /assignplan juan Premium",
+        parse_mode="Markdown",
+        reply_markup=get_back_admin_keyboard()
+    )
 
 async def init_services():
     """Inicializa servicios antes de iniciar el bot"""
