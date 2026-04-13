@@ -1,4 +1,4 @@
-"""
+﻿"""
 Bot de Telegram - Gestión de Archivos con Pyrogram
 Entry point principal del bot
 Basado en documentación oficial de Pyrogram
@@ -204,13 +204,13 @@ async def callback_handler(client, callback):
     print(f"DEBUG: db_user = {db_user}")
     
     if not db_user:
-        await callback.message.edit("⛔ No tienes acceso.")
+        await safe_edit_message(callback, "⛔ No tienes acceso.")
         return
     
     print(f"DEBUG: checking data='{data}', ADMIN_ID={ADMIN_ID}, user.id={user.id}")
     
     if user.id != ADMIN_ID and (data.startswith("admin_") or data == "action_admin"):
-        await callback.message.edit("⛔ Solo el administrador.")
+        await safe_edit_message(callback, "⛔ Solo el administrador.")
         return
     
     print(f"DEBUG: passing to handlers, data starts with: {data[:20]}...")
@@ -324,7 +324,7 @@ async def show_main_menu(client, callback, db_user):
     files = await db.get_user_files(db_user["id"])
     text = get_user_text(db_user, stats, files)
     is_admin = db_user.get("telegram_id") == ADMIN_ID or db_user.get("alias", "").lower() == "admin"
-    await callback.message.edit(text, reply_markup=get_main_menu_keyboard(is_admin))
+    await safe_edit_message(callback, text, reply_markup=get_main_menu_keyboard(is_admin))
 
 async def show_files(client, callback, db_user):
     files = await db.get_user_files(db_user["id"])
@@ -377,7 +377,7 @@ async def show_usage(client, callback, db_user):
         f"└─────────────────────────────┘"
     )
     
-    await callback.message.edit(text, reply_markup=get_back_main_keyboard())
+    await safe_edit_message(callback, text, reply_markup=get_back_main_keyboard())
 
 async def show_compress_help(client, callback, db_user):
     text = (
@@ -387,7 +387,7 @@ async def show_compress_help(client, callback, db_user):
         "2. El archivo se comprimirá automáticamente\n\n"
         "Solo soporta formato ZIP."
     )
-    await callback.message.edit(text, reply_markup=get_back_main_keyboard())
+    await safe_edit_message(callback, text, reply_markup=get_back_main_keyboard())
 
 async def show_convert_help(client, callback, db_user):
     text = (
@@ -397,7 +397,7 @@ async def show_convert_help(client, callback, db_user):
         "• 720p - Mejor calidad\n\n"
         "Envíame un video para convertirlo."
     )
-    await callback.message.edit(text, reply_markup=get_back_main_keyboard())
+    await safe_edit_message(callback, text, reply_markup=get_back_main_keyboard())
 
 async def show_jobs(client, callback, db_user):
     jobs = await db.get_user_jobs(db_user["id"])
@@ -422,16 +422,16 @@ async def show_help(client, callback):
         "📁 Archivos: Ver y descargar tus archivos\n"
         "📊 Uso: Ver tu consumo del mes"
     )
-    await callback.message.edit(text, reply_markup=get_back_main_keyboard())
+    await safe_edit_message(callback, text, reply_markup=get_back_main_keyboard())
 
 async def show_upload_help(client, callback):
     text = "📤 Subir Archivo\n\nEnvíame el archivo que quieres subir."
-    await callback.message.edit(text, reply_markup=get_back_main_keyboard())
+    await safe_edit_message(callback, text, reply_markup=get_back_main_keyboard())
 
 async def show_stats(client, callback):
     users = await db.get_all_users()
     text = f"📊 Estadísticas\n\n👥 Usuarios: {len(users)}"
-    await callback.message.edit(text, reply_markup=get_back_admin_keyboard())
+    await safe_edit_message(callback, text, reply_markup=get_back_admin_keyboard())
 
 async def show_all_users(client, callback):
     users = await db.get_all_users()
@@ -445,7 +445,7 @@ async def show_all_users(client, callback):
         status = "✅" if u["is_active"] else "❌"
         text += f"{status} @{u['alias']} - {u.get('plan_name', 'Sin plan')}\n"
     
-    await callback.message.edit(text, reply_markup=get_back_admin_keyboard())
+    await safe_edit_message(callback, text, reply_markup=get_back_admin_keyboard())
 
 async def handle_file_action(client, callback, db_user, data):
     parts = data.split("_", 1)
@@ -459,11 +459,11 @@ async def handle_file_action(client, callback, db_user, data):
         else:
             await callback.answer("Archivo no encontrado", show_alert=True)
     elif action == "filedelete":
-        await callback.message.edit(f"¿Eliminar {filename}?", reply_markup=get_confirm_keyboard("delete", filename))
+        await safe_edit_message(callback, f"¿Eliminar {filename}?", reply_markup=get_confirm_keyboard("delete", filename))
     elif action == "filecompress":
-        await callback.message.reply("⏳ Comprimiendo archivo...")
+        await callback.answer("⏳ Comprimiendo...", show_alert=False)
     elif action == "fileconvert":
-        await callback.message.edit("Selecciona calidad:", reply_markup=get_quality_keyboard(filename))
+        await safe_edit_message(callback, "Selecciona calidad:", reply_markup=get_quality_keyboard(filename))
 
 async def handle_video_quality(client, callback, db_user, data):
     parts = data.split("_", 2)
@@ -473,14 +473,15 @@ async def handle_video_quality(client, callback, db_user, data):
         
         file_info = await db.get_file_by_id(file_id)
         if not file_info:
-            await callback.message.edit("❌ Archivo no encontrado")
+            await safe_edit_message(callback, "❌ Archivo no encontrado")
             return
         
         filename = file_info["filename"]
         original_path = file_info["filepath"]
         user_id = db_user["id"]
         
-        await callback.message.edit(f"⏳ Convirtiendo {filename} a {quality}...\n\nPuedes seguir usando el bot mientras tanto.")
+        await callback.answer("⏳ Iniciando...", show_alert=False)
+        await safe_edit_message(callback, f"⏳ Convirtiendo {filename} a {quality}...\n\nPuedes seguir usando el bot mientras tanto.")
         
         asyncio.create_task(run_conversion_background(client, callback, file_id, original_path, quality, user_id))
     else:
@@ -544,7 +545,7 @@ async def run_conversion_background(client, callback, file_id, original_path, qu
     try:
         file_info = await db.get_file_by_id(file_id)
         if not file_info:
-            await callback.message.edit("❌ Archivo no encontrado")
+            await safe_edit_message(callback, "❌ Archivo no encontrado")
             return
         
         filename = file_info["filename"]
@@ -552,16 +553,21 @@ async def run_conversion_background(client, callback, file_id, original_path, qu
         from services.file_service import FileService
         file_service = FileService(client)
         
+        last_progress = [-1]
+        
         async def progress(percent):
             try:
-                print(f"DEBUG: progress callback called with {percent}%")
+                if percent == last_progress[0]:
+                    return
+                last_progress[0] = percent
                 bar = "█" * (percent // 5) + "░" * (20 - percent // 5)
-                await callback.message.edit(f"🎬 Convirtiendo {filename} a {quality}...\n[{bar}] {percent}%")
+                await safe_edit_message(callback, f"🎬 Convirtiendo {filename} a {quality}...\n[{bar}] {percent}%", min_interval=1)
             except Exception as e:
-                print(f"DEBUG: progress error: {e}")
                 pass
         
         print(f"DEBUG: starting conversion for {filename}")
+        await callback.answer("⏳ Convirtiendo...", show_alert=False)
+        await safe_edit_message(callback, f"⏳ Convirtiendo {filename} a {quality}...\n\nPuedes seguir usando el bot mientras tanto.")
         success, new_filepath, new_size = await file_service.convert_video(
             original_path, quality, user_id, progress
         )
@@ -576,14 +582,15 @@ async def run_conversion_background(client, callback, file_id, original_path, qu
                 [InlineKeyboardButton("📤 Subir y eliminar original", callback_data=f"upload_{file_id}_del")],
                 [InlineKeyboardButton("◀️ Volver", callback_data="back_main")]
             ]
-            await callback.message.edit(
+            await safe_edit_message(
+                callback,
                 f"✅ Video convertido a {quality}!\n📁 {new_filename}\n{format_bytes(new_size)}",
                 reply_markup=InlineKeyboardMarkup(keyboard)
             )
         else:
-            await callback.message.edit(f"❌ Error: {new_filepath}")
+            await safe_edit_message(callback, f"❌ Error: {new_filepath}")
     except Exception as e:
-        await callback.message.edit(f"❌ Error: {str(e)}")
+        await safe_edit_message(callback, f"❌ Error: {str(e)}")
 
 async def show_files_for_compress(client, callback, db_user):
     files = await db.get_user_files(db_user["id"])
@@ -591,7 +598,7 @@ async def show_files_for_compress(client, callback, db_user):
     
     if not compressible:
         text = "📦 No hay archivos para comprimir.\n\nSube un archivo primero."
-        await callback.message.edit(text, reply_markup=get_back_main_keyboard())
+        await safe_edit_message(callback, text, reply_markup=get_back_main_keyboard())
         return
     
     text = "📦 Selecciona un archivo para comprimir:\n\n"
@@ -600,7 +607,7 @@ async def show_files_for_compress(client, callback, db_user):
         keyboard.append([InlineKeyboardButton(f"📄 {f['filename']}", callback_data=f"compress_{f['id']}")])
     keyboard.append([InlineKeyboardButton("◀️ Volver", callback_data="back_main")])
     
-    await callback.message.edit(text, reply_markup=InlineKeyboardMarkup(keyboard))
+    await safe_edit_message(callback, text, reply_markup=InlineKeyboardMarkup(keyboard))
 
 async def show_files_for_convert(client, callback, db_user):
     print(f"DEBUG: show_files_for_convert called for user_id={db_user['id']}")
@@ -610,7 +617,7 @@ async def show_files_for_convert(client, callback, db_user):
         
         if not files:
             text = "📁 No hay archivos.\n\nSube uno primero."
-            await callback.message.edit(text, reply_markup=get_back_main_keyboard())
+            await safe_edit_message(callback, text, reply_markup=get_back_main_keyboard())
             return
         
         text = "📁 Selecciona un archivo para convertir:\n\n"
@@ -623,13 +630,13 @@ async def show_files_for_convert(client, callback, db_user):
             ])
         keyboard.append([InlineKeyboardButton("◀️ Volver", callback_data="back_main")])
         
-        await callback.message.edit(text, reply_markup=InlineKeyboardMarkup(keyboard))
+        await safe_edit_message(callback, text, reply_markup=InlineKeyboardMarkup(keyboard))
         print(f"DEBUG: Sent video list with {len(keyboard)-1} videos")
     except Exception as e:
         print(f"ERROR in show_files_for_convert: {e}")
         import traceback
         traceback.print_exc()
-        await callback.message.edit(f"❌ Error: {str(e)}")
+        await safe_edit_message(callback, f"❌ Error: {str(e)}")
 
 async def handle_compress_file(client, callback, db_user, data):
     file_id = data.replace("compress_", "")
@@ -639,7 +646,8 @@ async def handle_compress_file(client, callback, db_user, data):
         await callback.answer("Archivo no encontrado", show_alert=True)
         return
     
-    await callback.message.edit(f"⏳ Comprimiendo {file_info['filename']}...")
+    await callback.answer("⏳ Comprimiendo...", show_alert=False)
+    await safe_edit_message(callback, f"⏳ Comprimiendo {file_info['filename']}...")
     
     from services.file_service import FileService
     file_service = FileService(client)
@@ -653,12 +661,13 @@ async def handle_compress_file(client, callback, db_user, data):
             [InlineKeyboardButton("📤 Subir al chat", callback_data=f"upload_{file_info['id']}")],
             [InlineKeyboardButton("◀️ Volver", callback_data="back_main")]
         ]
-        await callback.message.edit(
+        await safe_edit_message(
+            callback,
             f"✅ Archivo comprimido!\n📁 {file_info['filename']}.zip\n{format_bytes(new_size)}",
             reply_markup=InlineKeyboardMarkup(keyboard)
         )
     else:
-        await callback.message.edit(f"❌ Error: {new_filepath}")
+        await safe_edit_message(callback, f"❌ Error: {new_filepath}")
 
 async def handle_upload_to_chat(client, callback, db_user, data):
     delete_after = "_del" in data
@@ -672,7 +681,12 @@ async def handle_upload_to_chat(client, callback, db_user, data):
     from services.file_service import FileService
     file_service = FileService(client)
     
+    last_up_progress = [-1]
+    
     async def up_progress(pct):
+        if pct == last_up_progress[0]:
+            return
+        last_up_progress[0] = pct
         bar = "█" * (pct // 5) + "░" * (20 - pct // 5)
         await safe_edit_message(callback, f"📤 Subiendo...\n[{bar}] {pct}%")
     
@@ -707,7 +721,12 @@ async def handle_user_file_upload(client, callback, db_user, file_id):
     from services.file_service import FileService
     file_service = FileService(client)
     
+    last_up_progress = [-1]
+    
     async def up_progress(pct):
+        if pct == last_up_progress[0]:
+            return
+        last_up_progress[0] = pct
         bar = "█" * (pct // 5) + "░" * (20 - pct // 5)
         await safe_edit_message(callback, f"📤 Subiendo...\n[{bar}] {pct}%")
     
@@ -864,7 +883,7 @@ async def admin_removeuser(client, callback):
         keyboard.append([InlineKeyboardButton(f"{status} @{u['alias']}", callback_data=f"deluser_{u['id']}")])
     keyboard.append([InlineKeyboardButton("◀️ Volver", callback_data="back_admin")])
     
-    await callback.message.edit(text, reply_markup=InlineKeyboardMarkup(keyboard))
+    await safe_edit_message(callback, text, reply_markup=InlineKeyboardMarkup(keyboard))
 
 async def admin_setstorage(client, callback):
     users = await db.get_all_users()
@@ -880,7 +899,7 @@ async def admin_setstorage(client, callback):
         keyboard.append([InlineKeyboardButton(f"💾 @{u['alias']} ({storage}MB)", callback_data=f"setstorage_{u['id']}")])
     keyboard.append([InlineKeyboardButton("◀️ Volver", callback_data="back_admin")])
     
-    await callback.message.edit(text, reply_markup=InlineKeyboardMarkup(keyboard))
+    await safe_edit_message(callback, text, reply_markup=InlineKeyboardMarkup(keyboard))
 
 async def admin_userinfo(client, callback):
     users = await db.get_all_users()
@@ -896,7 +915,7 @@ async def admin_userinfo(client, callback):
         keyboard.append([InlineKeyboardButton(f"👤 @{u['alias']} ({plan})", callback_data=f"userinfo_{u['id']}")])
     keyboard.append([InlineKeyboardButton("◀️ Volver", callback_data="back_admin")])
     
-    await callback.message.edit(text, reply_markup=InlineKeyboardMarkup(keyboard))
+    await safe_edit_message(callback, text, reply_markup=InlineKeyboardMarkup(keyboard))
 
 async def admin_viewplans(client, callback):
     plans = await db.get_all_plans()
@@ -910,7 +929,7 @@ async def admin_viewplans(client, callback):
         default = " (Default)" if p["is_default"] else ""
         text += f"• {p['name']}{default}\n   📦 {comp_str} comp | 🎬 {vid_str} vid\n\n"
     
-    await callback.message.edit(text, reply_markup=get_back_admin_keyboard())
+    await safe_edit_message(callback, text, reply_markup=get_back_admin_keyboard())
 
 async def admin_createplan(client, callback):
     keyboard = [
@@ -932,7 +951,7 @@ async def admin_editplan(client, callback):
         keyboard.append([InlineKeyboardButton(p["name"], callback_data=f"editplan_{p['id']}")])
     keyboard.append([InlineKeyboardButton("◀️ Volver", callback_data="back_admin")])
     
-    await callback.message.edit(text, reply_markup=InlineKeyboardMarkup(keyboard))
+    await safe_edit_message(callback, text, reply_markup=InlineKeyboardMarkup(keyboard))
 
 async def admin_deleteplan(client, callback):
     plans = await db.get_all_plans()
@@ -943,7 +962,7 @@ async def admin_deleteplan(client, callback):
         keyboard.append([InlineKeyboardButton(p["name"], callback_data=f"delplan_{p['id']}")])
     keyboard.append([InlineKeyboardButton("◀️ Volver", callback_data="back_admin")])
     
-    await callback.message.edit(text, reply_markup=InlineKeyboardMarkup(keyboard))
+    await safe_edit_message(callback, text, reply_markup=InlineKeyboardMarkup(keyboard))
 
 async def admin_assignplan(client, callback):
     users = await db.get_all_users()
@@ -964,7 +983,7 @@ async def admin_assignplan(client, callback):
         keyboard.append([InlineKeyboardButton(f"👤 @{u['alias']} ({plan})", callback_data=f"assignplan_user_{u['id']}")])
     keyboard.append([InlineKeyboardButton("◀️ Volver", callback_data="back_admin")])
     
-    await callback.message.edit(text, reply_markup=InlineKeyboardMarkup(keyboard))
+    await safe_edit_message(callback, text, reply_markup=InlineKeyboardMarkup(keyboard))
 
 async def handle_delete_user(client, callback, user_id):
     user = await db.get_user_by_id(user_id)
@@ -1019,7 +1038,7 @@ async def handle_user_info(client, callback, user_id):
         f"   🎬 Videos: {stats.get('video_conversions_count', 0)}\n"
         f"⏰ Estado: {'✅ Activo' if user.get('is_active') else '❌ Inactivo'}"
     )
-    await callback.message.edit(text, reply_markup=get_back_admin_keyboard())
+    await safe_edit_message(callback, text, reply_markup=get_back_admin_keyboard())
 
 async def handle_edit_plan(client, callback, plan_id):
     plan = await db.get_plan_by_id(plan_id)
@@ -1151,3 +1170,7 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+
+
