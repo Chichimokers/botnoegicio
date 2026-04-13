@@ -294,6 +294,8 @@ async def callback_handler(client, callback):
     elif data.startswith("setstorage_"):
         user_id = int(data.replace("setstorage_", ""))
         await handle_set_storage(client, callback, user_id)
+    elif data.startswith("storage_") and "_" in data.replace("storage_", ""):
+        await handle_storage_confirm(client, callback, data)
     elif data.startswith("userinfo_"):
         user_id = int(data.replace("userinfo_", ""))
         await handle_user_info(client, callback, user_id)
@@ -1014,10 +1016,29 @@ async def handle_set_storage(client, callback, user_id):
         [InlineKeyboardButton("16384 MB (16GB)", callback_data=f"storage_{user_id}_16384")],
         [InlineKeyboardButton("◀️ Volver", callback_data="admin_setstorage")]
     ]
-    await callback.message.edit(
+    await safe_edit_message(
+        callback,
         f"💾 Storage actual: {current} MB\n\nSelecciona el nuevo límite:",
         reply_markup=InlineKeyboardMarkup(keyboard)
     )
+
+async def handle_storage_confirm(client, callback, data):
+    parts = data.replace("storage_", "").split("_")
+    if len(parts) != 2:
+        await callback.answer("Datos inválidos", show_alert=True)
+        return
+    
+    user_id = int(parts[0])
+    new_limit = int(parts[1])
+    
+    user = await db.get_user_by_id(user_id)
+    if not user:
+        await callback.answer("Usuario no encontrado", show_alert=True)
+        return
+    
+    await db.set_user_storage_limit_by_id(user_id, new_limit)
+    await safe_edit_message(callback, f"✅ Storage actualizado a {new_limit} MB para @{user['alias']}")
+    await admin_setstorage(client, callback)
 
 async def handle_user_info(client, callback, user_id):
     user = await db.get_user_by_id(user_id)
