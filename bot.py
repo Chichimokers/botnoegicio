@@ -331,7 +331,7 @@ async def show_files(client, callback, db_user):
     
     if not files:
         text = "📁 No tienes archivos.\n\nEnvíame un archivo para subirlo."
-        await callback.message.edit(text, reply_markup=get_back_main_keyboard())
+        await safe_edit_message(callback, text, reply_markup=get_back_main_keyboard())
         return
     
     text = "📁 Tus archivos:\n\n"
@@ -351,7 +351,7 @@ async def show_files(client, callback, db_user):
         text += f"\n... y {len(files) - 10} más"
     
     keyboard.append([InlineKeyboardButton("◀️ Menú", callback_data="back_main")])
-    await callback.message.edit(text, reply_markup=InlineKeyboardMarkup(keyboard))
+    await safe_edit_message(callback, text, reply_markup=InlineKeyboardMarkup(keyboard))
 
 async def show_usage(client, callback, db_user):
     stats = await db.get_user_stats(db_user["id"])
@@ -489,7 +489,7 @@ async def handle_video_quality(client, callback, db_user, data):
 last_edit_time = {}
 last_message_text = {}
 
-async def safe_edit_message(callback, text, min_interval=10):
+async def safe_edit_message(callback, text, reply_markup=None, min_interval=1):
     import asyncio
     import time
     import hashlib
@@ -505,22 +505,38 @@ async def safe_edit_message(callback, text, min_interval=10):
     wait_time = min_interval - (now - last)
     if wait_time > 0:
         await asyncio.sleep(wait_time)
+    
+    max_retries = 3
+    retry_count = 0
     last_edit_time[chat_id] = time.time()
-    try:
-        await callback.message.edit(text)
-        last_message_text[chat_id] = text_hash
-    except Exception as e:
-        if "FloodWait" in str(e):
-            print(f"FLOOD WAIT DETECTED, waiting 60s...")
-            await asyncio.sleep(60)
-            pass
-        else:
-            pass
+    
+    while retry_count < max_retries:
+        try:
+            if reply_markup:
+                await callback.message.edit(text, reply_markup=reply_markup)
+            else:
+                await callback.message.edit(text)
+            last_message_text[chat_id] = text_hash
+            return
+        except Exception as e:
+            error_str = str(e)
+            if "FloodWait" in error_str:
+                print(f"FLOOD WAIT DETECTED, waiting {60 * (retry_count + 1)}s... (retry {retry_count + 1}/{max_retries})")
+                await asyncio.sleep(60 * (retry_count + 1))
+                retry_count += 1
+                last_edit_time[chat_id] = 0
+            elif "MESSAGE_NOT_MODIFIED" in error_str:
+                return
+            else:
+                print(f"Error editing message: {error_str}")
+                return
+    
+    print(f"Failed to edit message after {max_retries} retries")
 
 async def progress_with_limit(callback, pct, min_interval=10):
     bar = "█" * (pct // 5) + "░" * (20 - pct // 5)
     text = f"⏳ Progreso: {pct}%\n[{bar}]"
-    await safe_edit_message(callback, text, min_interval)
+    await safe_edit_message(callback, text, min_interval=min_interval)
 
 async def run_conversion_background(client, callback, file_id, original_path, quality, user_id):
     import asyncio
@@ -660,7 +676,8 @@ async def handle_upload_to_chat(client, callback, db_user, data):
         bar = "█" * (pct // 5) + "░" * (20 - pct // 5)
         await safe_edit_message(callback, f"📤 Subiendo...\n[{bar}] {pct}%")
     
-    await callback.message.edit(f"📤 Subiendo {file_info['filename']}...")
+    await callback.answer("⏳ Procesando...", show_alert=False)
+    await safe_edit_message(callback, f"📤 Subiendo {file_info['filename']}...")
     
     success, msg = await file_service.send_file_to_chat(
         callback.from_user.id,
@@ -674,12 +691,12 @@ async def handle_upload_to_chat(client, callback, db_user, data):
             filepath_to_delete = file_info["filepath"]
             await file_service.delete_file(filepath_to_delete)
             await db.delete_file(file_id)
-            await callback.message.edit(f"✅ Archivo enviado y eliminado!\n📁 {file_info['filename']}")
+            await safe_edit_message(callback, f"✅ Archivo enviado y eliminado!\n📁 {file_info['filename']}")
         else:
-            await callback.message.edit(f"✅ Archivo enviado!\n📁 {file_info['filename']}")
+            await safe_edit_message(callback, f"✅ Archivo enviado!\n📁 {file_info['filename']}")
         await callback.answer("📤 Archivo enviado al chat", show_alert=True)
     else:
-        await callback.message.edit(f"❌ Error al enviar: {msg}")
+        await safe_edit_message(callback, f"❌ Error al enviar: {msg}")
 
 async def handle_user_file_upload(client, callback, db_user, file_id):
     file_info = await db.get_file_by_id(file_id)
@@ -694,7 +711,8 @@ async def handle_user_file_upload(client, callback, db_user, file_id):
         bar = "█" * (pct // 5) + "░" * (20 - pct // 5)
         await safe_edit_message(callback, f"📤 Subiendo...\n[{bar}] {pct}%")
     
-    await callback.message.edit(f"📤 Subiendo {file_info['filename']}...")
+    await callback.answer("⏳ Procesando...", show_alert=False)
+    await safe_edit_message(callback, f"📤 Subiendo {file_info['filename']}...")
     
     success, msg = await file_service.send_file_to_chat(
         callback.from_user.id,
@@ -704,10 +722,10 @@ async def handle_user_file_upload(client, callback, db_user, file_id):
     )
     
     if success:
-        await callback.message.edit(f"✅ Archivo enviado!\n📁 {file_info['filename']}")
+        await safe_edit_message(callback, f"✅ Archivo enviado!\n📁 {file_info['filename']}")
         await callback.answer("📤 Enviado", show_alert=True)
     else:
-        await callback.message.edit(f"❌ Error: {msg}")
+        await safe_edit_message(callback, f"❌ Error: {msg}")
 
 async def handle_user_file_delete(client, callback, db_user, file_id):
     file_info = await db.get_file_by_id(file_id)
@@ -715,13 +733,15 @@ async def handle_user_file_delete(client, callback, db_user, file_id):
         await callback.answer("Archivo no encontrado", show_alert=True)
         return
     
+    await callback.answer("⏳ Eliminando...", show_alert=False)
+    
     from services.file_service import FileService
     file_service = FileService(client)
     
     await file_service.delete_file(file_info["filepath"])
     await db.delete_file(file_id)
     
-    await callback.message.edit(f"✅ Archivo eliminado\n{file_info['filename']}")
+    await safe_edit_message(callback, f"✅ Archivo eliminado\n{file_info['filename']}")
     
     files = await db.get_user_files(db_user["id"])
     keyboard = []
@@ -734,7 +754,7 @@ async def handle_user_file_delete(client, callback, db_user, file_id):
     keyboard.append([InlineKeyboardButton("◀️ Atrás", callback_data="back_main")])
     
     text = "📁 Tus archivos:\n(pulsa refresh si no aparece)"
-    await callback.message.edit(text, reply_markup=InlineKeyboardMarkup(keyboard))
+    await safe_edit_message(callback, text, reply_markup=InlineKeyboardMarkup(keyboard))
 
 async def handle_file_view(client, callback, db_user, file_id):
     file_info = await db.get_file_by_id(file_id)
@@ -749,7 +769,9 @@ async def handle_file_view(client, callback, db_user, file_id):
         [InlineKeyboardButton("◀️ Volver", callback_data="action_files")]
     ]
     
-    await callback.message.edit(
+    await callback.answer("Cargando...", show_alert=False)
+    await safe_edit_message(
+        callback,
         f"{icon} {file_info['filename']}\n\n"
         f"Tamaño: {format_bytes(file_info['size_bytes'])}\n"
         f"Subido: {file_info['created_at']}",
@@ -767,7 +789,8 @@ async def handle_file_confirm_delete(client, callback, db_user, file_id):
         [InlineKeyboardButton("❌ Cancelar", callback_data="action_files")]
     ]
     
-    await callback.message.edit(
+    await safe_edit_message(
+        callback,
         f"🗑️ ¿Eliminar {file_info['filename']}?\n\nEsta acción no se puede deshacer.",
         reply_markup=InlineKeyboardMarkup(keyboard)
     )
@@ -778,6 +801,8 @@ async def handle_file_do_delete(client, callback, db_user, file_id):
         await callback.answer("Archivo no encontrado", show_alert=True)
         return
     
+    await callback.answer("⏳ Eliminando...", show_alert=False)
+    
     from services.file_service import FileService
     file_service = FileService(client)
     
@@ -787,7 +812,7 @@ async def handle_file_do_delete(client, callback, db_user, file_id):
     await file_service.delete_file(filepath)
     await db.delete_file(file_id)
     
-    await callback.message.edit(f"✅ Archivo eliminado\n{filename}")
+    await safe_edit_message(callback, f"✅ Archivo eliminado\n{filename}")
     
     await show_files(client, callback, db_user)
 
