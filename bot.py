@@ -825,6 +825,8 @@ async def handle_file_do_delete(client, callback, db_user, file_id):
     await callback.answer("⏳ Eliminando...", show_alert=False)
     
     from services.file_service import FileService
+import utils.transport
+import utils.session
     file_service = FileService(client)
     
     filepath = file_info["filepath"]
